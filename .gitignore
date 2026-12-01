@@ -1,0 +1,42 @@
+# Data (keep manifests only)
+data/raw/
+data/interim/
+data/processed/
+!data/**/manifest.json
+!data/**/*.md
+
+# Models and experiment artefacts
+models/
+*.onnx
+*.pt
+*.safetensors
+mlruns/
+mlartifacts/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+.next/
+out/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

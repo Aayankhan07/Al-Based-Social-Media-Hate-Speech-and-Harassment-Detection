@@ -1,0 +1,13 @@
+# USD per 1M tokens (input, output); source links in docs/06-model-plan.md
+encoder_cpu:
+  input: 0.0
+  output: 0.0
+claude-haiku-5-5:
+  input: 0.10
+  output: 0.50
+gpt-5-nano:
+  input: 0.05
+  output: 0.40
+gpt-oss-safeguard-20b-groq:
+  input: 0.17
+  output: 0.36

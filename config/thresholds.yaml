@@ -1,0 +1,8 @@
+default:
+  low: 0.30
+  high: 0.92
+  strict: 0.97
+# per-target overrides, e.g.
+# religion:
+#   low: 0.25
+#   high: 0.90
