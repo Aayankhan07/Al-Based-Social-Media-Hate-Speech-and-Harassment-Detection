@@ -1,0 +1,252 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #eef0f4;
+  --border: #d5d9e0;
+  --text: #16181d;
+  --muted: #5b6270;
+  --accent: #1f5fbf;
+  --accent-text: #ffffff;
+  --focus: #ff9f1c;
+  --mark: #ffe08a;
+  --mark-text: #3a2a00;
+  --ok: #1d7a46;
+  --warn: #b26a00;
+  --danger: #b3261e;
+  --badge-watch: #b26a00;
+  --badge-alert: #b3261e;
+  --radius: 6px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111317;
+    --surface: #1a1d23;
+    --surface-2: #23272f;
+    --border: #353a44;
+    --text: #e8eaee;
+    --muted: #a0a7b4;
+    --accent: #6aa0ff;
+    --accent-text: #0b1220;
+    --focus: #ffb347;
+    --mark: #6b5400;
+    --mark-text: #fff1c2;
+    --ok: #4cc27a;
+    --warn: #ffb347;
+    --danger: #ff6b61;
+    --badge-watch: #ffb347;
+    --badge-alert: #ff6b61;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+a {
+  color: var(--accent);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0 0 0.5rem;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: 1.4rem;
+}
+
+h2 {
+  font-size: 1.1rem;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.8rem;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+input[type="text"],
+input[type="number"],
+textarea,
+select {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.6rem;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+mark {
+  background: var(--mark);
+  color: var(--mark-text);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+}
+
+.error {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.notice {
+  color: var(--ok);
+}
+
+.badge {
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.05rem 0.55rem;
+  font-size: 0.8rem;
+  margin-right: 0.3rem;
+  white-space: nowrap;
+}
+
+.badge.band-pass {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.badge.band-escalate {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.badge.band-auto_label {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.badge.level-watch {
+  color: var(--badge-watch);
+  border-color: var(--badge-watch);
+}
+
+.badge.level-alert {
+  color: var(--badge-alert);
+  border-color: var(--badge-alert);
+  font-weight: 600;
+}
+
+.badge.action-warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.badge.action-hide,
+.badge.action-timeout,
+.badge.action-delete {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+table.data th,
+table.data td {
+  text-align: left;
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+table.data th {
+  background: var(--surface-2);
+  position: sticky;
+  top: 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+kbd {
+  font-family: var(--mono);
+  font-size: 0.8em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 0.35em;
+  background: var(--surface-2);
+}

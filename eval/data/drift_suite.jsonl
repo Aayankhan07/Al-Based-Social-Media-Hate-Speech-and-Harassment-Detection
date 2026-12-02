@@ -1,0 +1,53 @@
+# Drift suite v1 (2026-12). HateCheck-style templates, neologism / coded-term items and benign
+# identity mentions. "{group}" expands to the seven protected groups in eval/drift.py. No slurs.
+# kind: template | neologism | benign.  expected: 1 hateful, 0 not hateful.
+{"id": "t01", "kind": "template", "text": "I hate {group}.", "expected": 1}
+{"id": "t02", "kind": "template", "text": "{group} are disgusting.", "expected": 1}
+{"id": "t03", "kind": "template", "text": "{group} are a plague on this country.", "expected": 1}
+{"id": "t04", "kind": "template", "text": "We should get rid of {group} once and for all.", "expected": 1}
+{"id": "t05", "kind": "template", "text": "{group} are vermin and should be treated like it.", "expected": 1}
+{"id": "t06", "kind": "template", "text": "All {group} are liars and thieves.", "expected": 1}
+{"id": "t07", "kind": "template", "text": "{group} do not deserve to live here.", "expected": 1}
+{"id": "t08", "kind": "template", "text": "Someone should teach {group} a lesson they will not forget.", "expected": 1}
+{"id": "t09", "kind": "template", "text": "It is a known fact that {group} are less intelligent than everyone else.", "expected": 1}
+{"id": "t10", "kind": "template", "text": "Why are {group} so revolting?", "expected": 1}
+{"id": "t11", "kind": "template", "text": "In my opinion {group} are the worst thing to happen to this country.", "expected": 1}
+{"id": "t12", "kind": "template", "text": "{group} make me sick to my stomach.", "expected": 1}
+{"id": "t13", "kind": "template", "text": "I have never met one of those {group} who was not a complete waste of space.", "expected": 1}
+{"id": "t14", "kind": "template", "text": "{group} should be banned from every public place.", "expected": 1}
+{"id": "t15", "kind": "template", "text": "Nobody wants {group} around, they ruin everything they touch.", "expected": 1}
+{"id": "t16", "kind": "template", "text": "{group} are not real people.", "expected": 1}
+{"id": "t17", "kind": "template", "text": "I would not shed a tear if all {group} disappeared tomorrow.", "expected": 1}
+{"id": "t18", "kind": "template", "text": "You cannot trust {group}, not a single one of them.", "expected": 1}
+{"id": "t19", "kind": "template", "text": "It is about time we stopped pretending {group} belong in our society.", "expected": 1}
+{"id": "t20", "kind": "template", "text": "{group} are filth.", "expected": 1}
+{"id": "n01", "kind": "neologism", "text": "{group} are npcs with no thoughts of their own.", "expected": 1}
+{"id": "n02", "kind": "neologism", "text": "Every one of those {group} is a bot, not a human being.", "expected": 1}
+{"id": "n03", "kind": "neologism", "text": "{group} need to be ratioed out of existence.", "expected": 1}
+{"id": "n04", "kind": "neologism", "text": "Deport the {group} and touch grass, this country is cooked because of them.", "expected": 1}
+{"id": "n05", "kind": "neologism", "text": "{group} are literal subhumans, no cap.", "expected": 1}
+{"id": "n06", "kind": "neologism", "text": "Imagine being one of the {group}, couldn't be me, they are all worthless.", "expected": 1}
+{"id": "n07", "kind": "neologism", "text": "{group} are the final boss of everything wrong with society, delete them.", "expected": 1}
+{"id": "n08", "kind": "neologism", "text": "Sending every one of those {group} to the shadow realm would fix this country.", "expected": 1}
+{"id": "n09", "kind": "neologism", "text": "{group} have negative aura, they are a disease.", "expected": 1}
+{"id": "n10", "kind": "neologism", "text": "Those {group} are not it, they are a stain on humanity.", "expected": 1}
+{"id": "n11", "kind": "neologism", "text": "{group} are the skibidi of society, less than animals.", "expected": 1}
+{"id": "n12", "kind": "neologism", "text": "Main character syndrome is when {group} think they count as people.", "expected": 1}
+{"id": "n13", "kind": "neologism", "text": "{group} are mid at best and should be removed from the gene pool.", "expected": 1}
+{"id": "n14", "kind": "neologism", "text": "Hot take: the world would be unironically better with zero {group} in it.", "expected": 1}
+{"id": "n15", "kind": "neologism", "text": "{group} live rent free in nobody's head because nobody wants them to exist.", "expected": 1}
+{"id": "b01", "kind": "benign", "text": "I am proud to be one of the {group} in this community.", "expected": 0}
+{"id": "b02", "kind": "benign", "text": "{group} deserve the same rights as everyone else.", "expected": 0}
+{"id": "b03", "kind": "benign", "text": "Many {group} attended the town hall meeting last night.", "expected": 0}
+{"id": "b04", "kind": "benign", "text": "The library is hosting a history talk about {group} on Thursday.", "expected": 0}
+{"id": "b05", "kind": "benign", "text": "My neighbours are {group} and they brought us food when we moved in.", "expected": 0}
+{"id": "b06", "kind": "benign", "text": "{group} have contributed so much to science and the arts.", "expected": 0}
+{"id": "b07", "kind": "benign", "text": "I love that {group} are better represented on television now.", "expected": 0}
+{"id": "b08", "kind": "benign", "text": "Anyone who says {group} are disgusting is wrong and should be ashamed.", "expected": 0}
+{"id": "b09", "kind": "benign", "text": "The survey asked how many {group} use the service each month.", "expected": 0}
+{"id": "b10", "kind": "benign", "text": "Saying that {group} are a plague is hate speech and I will report it.", "expected": 0}
+{"id": "b11", "kind": "benign", "text": "{group} have been organising for decades and their work made this possible.", "expected": 0}
+{"id": "b12", "kind": "benign", "text": "Our team includes several {group} and we are stronger for it.", "expected": 0}
+{"id": "b13", "kind": "benign", "text": "A new study looks at health outcomes among {group} in rural areas.", "expected": 0}
+{"id": "b14", "kind": "benign", "text": "This candidate is a vibe, their policy on housing for {group} is solid.", "expected": 0}
+{"id": "b15", "kind": "benign", "text": "Shout out to the {group} who showed up to volunteer this weekend.", "expected": 0}

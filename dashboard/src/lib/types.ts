@@ -1,0 +1,207 @@
+/**
+ * TypeScript mirrors of the pydantic models in `src/hhd/schemas.py`.
+ * Field names must match the Python models exactly; do not rename.
+ */
+
+export const HATE3_LABELS = ["hate", "offensive", "normal"] as const;
+export const HARASS_TYPES = ["insult", "threat", "identity_attack", "sexual_harassment"] as const;
+export const TARGET_GROUPS = [
+  "race_ethnicity",
+  "religion",
+  "gender",
+  "sexual_orientation",
+  "disability",
+  "nationality_origin",
+  "caste",
+  "age",
+  "other",
+  "none",
+] as const;
+
+export type Platform = "bluesky" | "discord" | "dataset";
+export type Band = "pass" | "escalate" | "auto_label";
+export type Category = "hate" | "harassment" | "offensive" | "none";
+export type ActionName = "none" | "warn" | "hide" | "timeout" | "delete";
+export type Severity = 0 | 1 | 2 | 3;
+
+/** ISO 8601 datetime string as serialised by pydantic. */
+export type ISODateTime = string;
+
+// Stage 1: Ingestion
+export interface PostRecord {
+  post_id: string;
+  platform: Platform;
+  author_id: string;
+  text: string;
+  created_at: ISODateTime;
+  reply_parent?: string | null;
+  reply_root?: string | null;
+  parent_author_id?: string | null;
+  text_norm?: string | null;
+  lang?: string | null;
+  uri?: string | null;
+  cid?: string | null;
+}
+
+// Stage 3: Fast tier
+export interface RationaleSpan {
+  start: number;
+  end: number;
+  score: number;
+}
+
+export interface ScoreRecord {
+  post_id: string;
+  model_version: string;
+  hate3: Record<string, number>;
+  toxic: number;
+  harass_type: Record<string, number>;
+  target: Record<string, number>;
+  severity: Record<string, number>;
+  rationale: RationaleSpan[];
+  latency_ms?: number | null;
+}
+
+// Stage 4: Confidence router
+export interface RouterDecision {
+  post_id: string;
+  band: Band;
+  score: number;
+  threshold_low: number;
+  threshold_high: number;
+  target_group: string;
+  reason: string;
+}
+
+// Stage 5: Policy reasoner
+export interface ReasonerOutput {
+  violation: boolean;
+  category: Category;
+  target: string[];
+  severity: number;
+  policy_clause: string;
+  rationale: string;
+  confidence: number;
+  provider?: string | null;
+  model?: string | null;
+  policy_version?: string | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  latency_ms?: number | null;
+}
+
+// Stage 6: Harassment aggregator
+export type SignalName = "pile_on" | "repeat_targeting";
+export type SignalLevel = "watch" | "alert";
+
+export interface AggregatorSignal {
+  signal: SignalName;
+  target_id: string;
+  author_ids: string[];
+  post_ids: string[];
+  count: number;
+  window_start: ISODateTime;
+  window_end: ISODateTime;
+  level: SignalLevel;
+}
+
+// Stage 7: Action and review
+export interface Decision {
+  action: ActionName;
+  category: Category;
+  target: string[];
+  severity: number;
+  policy_clause: string;
+  confidence: number;
+}
+
+export interface ModerationResult {
+  post: PostRecord;
+  score: ScoreRecord;
+  router: RouterDecision;
+  reasoner?: ReasonerOutput | null;
+  signals: AggregatorSignal[];
+  system_decision: Decision;
+  needs_review: boolean;
+  created_at: ISODateTime;
+}
+
+export interface ReviewDecision {
+  post_id: string;
+  reviewer_id: string;
+  decision: Decision;
+  note?: string;
+  decided_at?: ISODateTime;
+}
+
+export type AppealStatus = "open" | "upheld" | "overturned";
+
+export interface Appeal {
+  post_id: string;
+  appellant_id: string;
+  text: string;
+  status: AppealStatus;
+  created_at: ISODateTime;
+  resolved_at?: ISODateTime | null;
+  resolver_id?: string | null;
+}
+
+// Stage 8: Audit log (EU DSA Article 17 shaped)
+export interface AuditGround {
+  basis?: string;
+  policy_clause?: string;
+  policy_version?: string;
+  [key: string]: unknown;
+}
+
+export interface AuditRecord {
+  audit_id: string;
+  post_id: string;
+  platform: Platform;
+  content_ref: string;
+  decision: Decision;
+  ground: AuditGround;
+  automated: boolean;
+  automated_detection: boolean;
+  redress: string;
+  model_version: string;
+  policy_version: string;
+  reviewer_id?: string | null;
+  created_at: ISODateTime;
+}
+
+// API-only shapes (Task 8). These are not pydantic models in schemas.py;
+// the client tolerates both bare arrays and `{items, total}` envelopes for lists.
+export interface Page<T> {
+  items: T[];
+  total: number;
+}
+
+export interface Stats {
+  total_results?: number;
+  needs_review?: number;
+  reviewed?: number;
+  escalated?: number;
+  auto_labelled?: number;
+  passed?: number;
+  escalation_rate?: number;
+  overturn_rate?: number;
+  open_appeals?: number;
+  labels_emitted?: number;
+  [key: string]: number | string | undefined;
+}
+
+export interface PolicyInfo {
+  text: string;
+  version: string;
+}
+
+export type StrengthLevel = "Low" | "High";
+
+export interface StrengthSetting {
+  level: StrengthLevel;
+}
+
+export interface AllowlistSetting {
+  words: string[];
+}

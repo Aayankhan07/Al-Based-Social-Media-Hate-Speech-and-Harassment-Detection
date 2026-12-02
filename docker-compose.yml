@@ -1,0 +1,41 @@
+# Optional: for machines with Docker. The dev laptop runs SQLite + `hhd api` directly (scripts/dev.ps1).
+# Copy .env.example to .env first; every HHD_* variable is passed to the api service.
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hhd
+      POSTGRES_PASSWORD: hhd
+      POSTGRES_DB: hhd
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hhd -d hhd"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HHD_DATABASE_URL: postgresql+psycopg://hhd:hhd@db:5432/hhd
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

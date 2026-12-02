@@ -7,8 +7,8 @@ names follow docs/04-architecture.md and the fixed vocabulary in docs/13-glossar
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
@@ -40,7 +40,7 @@ ActionName = Literal["none", "warn", "hide", "timeout", "delete"]
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +155,7 @@ class ReasonerOutput(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class SignalName(str, Enum):
+class SignalName(StrEnum):
     pile_on = "pile_on"
     repeat_targeting = "repeat_targeting"
 
