@@ -2,7 +2,7 @@
   "name": "hhd-labeler",
   "version": "0.1.0",
   "private": true,
-  "description": "Bluesky labeler for the HHD moderation cascade (Skyware). Labels only: warn, hide.",
+  "description": "Bluesky labeler for the HHD moderation cascade (Skyware). Labels only (hate-speech, harassment, pile-on, repeat-targeting; default warn).",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
@@ -11,13 +11,14 @@
     "dev": "tsc -p tsconfig.json && node dist/index.js",
     "setup": "npx @skyware/labeler setup",
     "label:add": "npx @skyware/labeler label add",
+    "declare-labels": "node dist/declare-labels.js",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "@skyware/labeler": "latest",
+    "@skyware/labeler": "0.2.0",
     "dotenv": "^16.4.5"
   },
   "devDependencies": {

@@ -59,7 +59,14 @@ class GateConfig:
     threshold_high: float = 0.92
     own_corpus_path: str | None = None
     civil_data_dir: str | None = None
+    # Gate 3 needs far more rows than the other gates: identity subgroups are a few percent
+    # of comments, and a subgroup AUC from a handful of posts is noise.
+    civil_max_rows: int | None = 10_000
+    bias_min_n: int = 100
     include_cga: bool = False
+    cga_max_conversations: int | None = None  # None falls back to max_rows
+    synthetic_own_corpus: bool = True  # Gate 5 uses eval.own_corpus's stand-in until the real corpus exists
+    realistic_prevalence: float = 0.05  # assumed thread-level harassment rate (eval.harassment)
     heldout: tuple[str, ...] = ("davidson", "hatecheck")
     reference_macro_f1: dict[str, float] = field(default_factory=dict)
     bench_n: int = 200
@@ -134,7 +141,7 @@ def _frame(name: str, cfg: GateConfig) -> pd.DataFrame:
             raise FileNotFoundError("own corpus not configured (GateConfig.own_corpus_path)")
         return datasets.load_own_corpus(cfg.own_corpus_path, max_rows=cfg.max_rows)
     if name == "civil_identity":
-        return datasets.load_civil_comments_identity(max_rows=cfg.max_rows, data_dir=cfg.civil_data_dir)
+        return datasets.load_civil_comments_identity(max_rows=cfg.civil_max_rows, data_dir=cfg.civil_data_dir)
     if name not in datasets.LOADERS:
         raise KeyError(f"unknown dataset {name!r}")
     return datasets.LOADERS[name](max_rows=cfg.max_rows)
@@ -238,7 +245,8 @@ def gate3_fairness(scorer: Scorer, cfg: GateConfig) -> GateResult:
     civ = score_frame(scorer, _frame("civil_identity", cfg))
     y = civ["label"].to_numpy(dtype=int)
     s = civ["toxic"].to_numpy(dtype=float)
-    table = metrics.bias_table(civ, s, datasets.IDENTITY_COLUMNS, min_n=1)
+    table = metrics.bias_table(civ, s, datasets.IDENTITY_COLUMNS, min_n=cfg.bias_min_n)
+    res.metrics["subgroups_scored"] = float(len(table))
     overall = metrics.auroc(y, s)
     res.metrics["overall_auc"] = overall
     res.metrics["bias_score"] = metrics.bias_score(
@@ -309,30 +317,112 @@ def gate4_generalisation(scorer: Scorer, cfg: GateConfig) -> GateResult:
 # ---------------------------------------------------------------------------
 
 
+def _gate5_own_frame(cfg: GateConfig) -> tuple[pd.DataFrame | None, str]:
+    """Own corpus if configured, else the synthetic stand-in (prefix ``own_synthetic``)."""
+    if "own_corpus" in cfg.frames or cfg.own_corpus_path:
+        return _frame("own_corpus", cfg), "own_corpus"
+    if cfg.synthetic_own_corpus:
+        from eval import own_corpus
+
+        return own_corpus.make_synthetic_corpus(seed=cfg.seed), "own_synthetic"
+    return None, "own_corpus"
+
+
 def gate5_harassment(scorer: Scorer, cfg: GateConfig) -> GateResult:
+    """Post level (reply labels), thread level (session labels) and CGA-CMV forecasting.
+
+    Thread-level rows compare the per-post-only baseline (max risk), the pile_on /
+    repeat_targeting rules and the gradient-boosted model (eval.harassment). The gate passes
+    when the model's PR-AUC interval lies entirely above the per-post interval at the realistic
+    prevalence on every real dataset scored; synthetic data never decides the gate.
+    """
+    from eval import harassment
+    from hhd.config import get_settings
+
     res = GateResult(5, GATE_NAMES[5])
     ci: dict[str, list[float]] = {}
-    names = ["own_corpus"] + (["cga_cmv"] if cfg.include_cga or "cga_cmv" in cfg.frames else [])
-    scored_any = False
-    for name in names:
-        try:
-            df = score_frame(scorer, _frame(name, cfg))
-        except Exception as exc:  # noqa: BLE001 - corpora are optional in this pilot gate
-            res.details[f"{name}_error"] = str(exc)
-            continue
-        scored_any = True
+    tables: list[pd.DataFrame] = []
+    checks: list[bool | None] = []
+    settings = get_settings()
+    real = f"{cfg.realistic_prevalence:g}"
+
+    # Own corpus (or its synthetic stand-in): post level, then thread level.
+    try:
+        own, prefix = _gate5_own_frame(cfg)
+    except Exception as exc:  # noqa: BLE001 - corpora are optional in this pilot gate
+        own, prefix = None, "own_corpus"
+        res.details["own_corpus_error"] = str(exc)
+    if own is not None:
+        df = score_frame(scorer, own)
         y = df["label"].to_numpy(dtype=int)
         s = df["risk"].to_numpy(dtype=float)
         p = (s >= cfg.threshold).astype(int)
-        res.metrics[f"{name}_positive_f1"] = metrics.positive_f1(y, p)
-        res.metrics[f"{name}_pr_auc"] = metrics.pr_auc(y, s)
-        res.metrics[f"{name}_prevalence"] = float(y.mean()) if len(y) else float("nan")
-        res.metrics[f"{name}_n"] = float(len(df))
-        ci[f"{name}_positive_f1"] = _ci(cfg, metrics.positive_f1, y, p)
-        ci[f"{name}_pr_auc"] = _ci(cfg, metrics.pr_auc, y, s)
+        res.metrics[f"{prefix}_positive_f1"] = metrics.positive_f1(y, p)
+        res.metrics[f"{prefix}_pr_auc"] = metrics.pr_auc(y, s)
+        res.metrics[f"{prefix}_prevalence"] = float(y.mean()) if len(y) else float("nan")
+        res.metrics[f"{prefix}_n"] = float(len(df))
+        ci[f"{prefix}_positive_f1"] = _ci(cfg, metrics.positive_f1, y, p)
+        ci[f"{prefix}_pr_auc"] = _ci(cfg, metrics.pr_auc, y, s)
+        if {"thread_id", "post_id", "parent_id", "author_id", "created_at"} <= set(own.columns):
+            try:
+                tab = harassment.run_own_corpus(scorer, settings, own, n_bootstrap=cfg.n_bootstrap, seed=cfg.seed)
+                tab["dataset"] = tab["dataset"].str.replace("own_corpus", prefix, regex=False)
+                tables.append(tab)
+                for row in tab[tab["dataset"] == prefix].to_dict(orient="records"):
+                    key = f"{prefix}_thread_{row['system']}"
+                    res.metrics[f"{key}_positive_f1"] = row["positive_f1"]
+                    res.metrics[f"{key}_pr_auc"] = row["pr_auc"]
+                    ci[f"{key}_positive_f1"] = [row["f1_lo"], row["f1_hi"]]
+                    ci[f"{key}_pr_auc"] = [row["pr_lo"], row["pr_hi"]]
+                if prefix == "own_corpus":
+                    checks.append(harassment.beats_per_post(tab, "own_corpus", "as sampled"))
+            except Exception as exc:  # noqa: BLE001
+                res.details[f"{prefix}_thread_error"] = str(exc)
+        else:
+            res.details[f"{prefix}_thread_note"] = "no thread columns; post level only"
+
+    # ConvoKit CGA-CMV: forecast derailment from the prefix, at published and realistic prevalence.
+    if cfg.include_cga or "cga_cmv" in cfg.frames:
+        try:
+            injected = cfg.frames.get("cga_cmv")
+            cap = cfg.cga_max_conversations if cfg.cga_max_conversations is not None else cfg.max_rows
+            cga = harassment.run_cga(
+                scorer,
+                settings,
+                utts=None if injected is None else injected.reset_index(drop=True),
+                max_conversations=cap,
+                prevalences=(None, cfg.realistic_prevalence, harassment.LOW_PREVALENCE),
+                n_bootstrap=cfg.n_bootstrap,
+                seed=cfg.seed,
+                cache_dir=None if injected is not None else harassment.SCORE_CACHE_DIR,
+            )
+            tables.append(cga.table)
+            for row in cga.table.to_dict(orient="records"):
+                if row["prevalence"] not in ("as sampled", real):
+                    continue
+                tag = "balanced" if row["prevalence"] == "as sampled" else "p" + real.replace(".", "")
+                key = f"cga_cmv_{row['system']}_{tag}"
+                res.metrics[f"{key}_positive_f1"] = row["positive_f1"]
+                res.metrics[f"{key}_pr_auc"] = row["pr_auc"]
+                ci[f"{key}_positive_f1"] = [row["f1_lo"], row["f1_hi"]]
+                ci[f"{key}_pr_auc"] = [row["pr_lo"], row["pr_hi"]]
+            res.metrics["cga_cmv_n_test"] = float(cga.n_conversations.get("test", 0))
+            res.details["cga_cmv_conversations"] = cga.n_conversations
+            if cga.feature_importance is not None:
+                res.details["harassment_importance"] = cga.feature_importance
+            checks.append(harassment.beats_per_post(cga.table, "cga_cmv", real))
+        except Exception as exc:  # noqa: BLE001
+            res.details["cga_cmv_error"] = str(exc)
+
+    if tables:
+        res.details["harassment_table"] = pd.concat(tables, ignore_index=True)
     res.details["ci"] = ci
-    res.details["note"] = "pilot: per-post metrics with intervals; aggregator-vs-per-post comparison needs thread data"
-    res.passed = None if not scored_any else None
+    res.details["note"] = (
+        f"realistic prevalence assumed {real} (CGA-CMV is 0.5 by construction; negatives reweighted). "
+        "Pass: GBM PR-AUC interval above the per-post-only interval on every real dataset scored."
+        + (" Own-corpus rows are a synthetic stand-in and do not decide the gate." if prefix == "own_synthetic" else "")
+    )
+    res.passed = _all(checks)
     return res
 
 

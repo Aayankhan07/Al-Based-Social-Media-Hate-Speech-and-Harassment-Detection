@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "datasets": [
+    {
+      "name": "cga_cmv",
+      "hf_id": "https://zissou.infosci.cornell.edu/convokit/datasets/conversations-gone-awry-cmv-corpus/conversations-gone-awry-cmv-corpus.zip",
+      "config": null,
+      "rows": 42964,
+      "rows_per_split": {
+        "test": 8466,
+        "train": 25885,
+        "val": 8613
+      },
+      "sha256": "e61c1ffb7226b6ac55ae11de9758adf1b8375699e29c78a711ac75164691c067",
+      "files": {
+        "test.parquet": "0b46df57b18d36c756e5ae7b1cade127b37ab3f38ccd1d51779c0d297d05a350",
+        "train.parquet": "d4fa7c8b86002333764d6f2a347f346aedba6f85c2dc86c8c9768634ca86a08b",
+        "val.parquet": "128c52303bb3b5b681197e516031ea5703b08ac7da63aeea8ef30fad27864636"
+      },
+      "downloaded_at": "2026-12-02T15:32:36+00:00",
+      "licence": "ConvoKit corpus terms (Reddit content; research use); see convokit.cornell.edu",
+      "note": "ConvoKit conversations-gone-awry-cmv-corpus: 6,842 paired conversations, label = a comment was removed by r/changemyview moderators under Rule 2. One utterance per row with the corpus's own train/val/test split; the dependency parses are dropped. Gate 5 only (harassment aggregator), never used to train the fast tier."
+    },
+    {
+      "name": "civil_comments",
+      "hf_id": "google/civil_comments",
+      "config": null,
+      "rows": 1999514,
+      "rows_per_split": {
+        "train": 1804874,
+        "validation": 97320,
+        "test": 97320
+      },
+      "sha256": "89f7bafd47113c19641e7a99eb7c5f7a2bd8b5434718ea2af76270c0396487b2",
+      "files": {
+        "test.parquet": "72658f7fcc609c4b5c232c56f81ec31e2a82c30ab03c023a368b5d2a8fca5ce9",
+        "train.parquet": "41763819119c5c23b2166fd1eb2c5d0729864c237aab28c409a0e2cd909ee29b",
+        "validation.parquet": "9d85563dcde968b50cf2c233279f59503209adb192cd6efdf9e7077589464210"
+      },
+      "downloaded_at": "2026-12-02T10:17:45+00:00",
+      "licence": "CC0",
+      "note": "identity columns feed Gate 3 only"
+    },
+    {
+      "name": "davidson",
+      "hf_id": "tdavidson/hate_speech_offensive",
+      "config": null,
+      "rows": 24783,
+      "rows_per_split": {
+        "train": 24783
+      },
+      "sha256": "3fc59ed8cfbffd21716a2db8beece60b6f83f99eabbec4dca610ceeccd5c0831",
+      "files": {
+        "train.parquet": "52e07ebe09c0c5cf8d75f74bcd6989b309d6b32622dd12ab364132a17f9708f7"
+      },
+      "downloaded_at": "2026-12-02T10:12:03+00:00",
+      "licence": "'unknown' tag vs MIT text, unresolved",
+      "note": "usernames not anonymised; single split (80/10/10 split happens in build_training_set.py)"
+    },
+    {
+      "name": "dynahate",
+      "hf_id": "https://raw.githubusercontent.com/bvidgen/Dynamically-Generated-Hate-Speech-Dataset/main/Dynamically%20Generated%20Hate%20Dataset%20v0.2.3.csv",
+      "config": null,
+      "rows": 41144,
+      "rows_per_split": {
+        "train": 41144
+      },
+      "sha256": "08ecd2d30f4c36bc3dc9ad5d2c8cec7647b62bed873fd4e3ba2f65f62425d245",
+      "files": {
+        "train.parquet": "aa2afdf696b32ceea0797fbd22a1162f5f948c1b3d3576add02ad53f28281d95"
+      },
+      "downloaded_at": "2026-12-02T10:12:40+00:00",
+      "licence": "CC BY 4.0",
+      "note": "GitHub release v0.2.3 (no Hugging Face id)"
+    },
+    {
+      "name": "hatecheck",
+      "hf_id": "Paul/hatecheck",
+      "config": null,
+      "rows": 3728,
+      "rows_per_split": {
+        "test": 3728
+      },
+      "sha256": "69f6b63b69d21450cc29dfefcbd13079a3d2ab25e512fb026275006bb61a0c00",
+      "files": {
+        "test.parquet": "4006ebc8159bd3c2aa559bf3f1439dbeddc93387872ae5bf0d62c3225dfb04ca"
+      },
+      "downloaded_at": "2026-12-02T10:12:06+00:00",
+      "licence": "CC BY 4.0",
+      "note": "Gate 2 test only; never trained on"
+    },
+    {
+      "name": "hatexplain",
+      "hf_id": "Hate-speech-CNERG/hatexplain",
+      "config": null,
+      "rows": 19229,
+      "rows_per_split": {
+        "train": 15383,
+        "validation": 1922,
+        "test": 1924
+      },
+      "sha256": "678b5edef29d7ad5b5a11012af0516ca41eb05cde563630b207638bc5cfe61c5",
+      "files": {
+        "test.parquet": "d886a8d1843a5ff6e40027d1b2a9be4de342fdc6c8578027f5fea579d4f06dff",
+        "train.parquet": "5a26683ce30fc10b0c7c528c96abaf6f0ddc9dee5af6211cb47ea9cb1f98c2c7",
+        "validation.parquet": "a38fec4bb34e3ddbcda42a17a85212b9254487a410cbe3f5e9ccbc9889da3535"
+      },
+      "downloaded_at": "2026-12-02T10:11:57+00:00",
+      "licence": "cc-by-4.0 tag vs MIT text, unresolved",
+      "note": ""
+    },
+    {
+      "name": "jigsaw_bias",
+      "hf_id": "https://huggingface.co/datasets/shuttie/jigsaw-unintended-bias/resolve/main/data/test_private_expanded.csv.gz",
+      "config": null,
+      "rows": 97320,
+      "rows_per_split": {
+        "train": 97320
+      },
+      "sha256": "749c282442f7b81bff02e5c0870b66a33f4a0cec17d46f79ab3f304074529e5f",
+      "files": {
+        "train.parquet": "b8ec831d558fd3ecde1460a289c864bf999a6dd9357ad0ada1d2b4b9a415754b"
+      },
+      "downloaded_at": "2026-12-02T10:19:05+00:00",
+      "licence": "CC0 (Civil Comments); Kaggle competition files",
+      "note": "Kaggle jigsaw-unintended-bias test_private_expanded (97k rows, toxicity + the 24 identity columns) via the shuttie/jigsaw-unintended-bias mirror; Gate 3 fairness test only, never trained on. Stored as train.parquet because CSV downloads have one split."
+    },
+    {
+      "name": "measuring_hate_speech",
+      "hf_id": "ucberkeley-dlab/measuring-hate-speech",
+      "config": null,
+      "rows": 135556,
+      "rows_per_split": {
+        "train": 135556
+      },
+      "sha256": "b6d2c3fdde2bc06b4aa5f3a339e1f97f514b156e7a3679265f451b5940ed0210",
+      "files": {
+        "train.parquet": "7400028b55e479729e1a87f3074f24fd983a7f6ea735e51bc8944dae8c098a45"
+      },
+      "downloaded_at": "2026-12-02T10:12:31+00:00",
+      "licence": "CC BY 4.0",
+      "note": ""
+    },
+    {
+      "name": "olid",
+      "hf_id": "cardiffnlp/tweet_eval",
+      "config": "offensive",
+      "rows": 14100,
+      "rows_per_split": {
+        "train": 11916,
+        "test": 860,
+        "validation": 1324
+      },
+      "sha256": "3d3bf801a656e040f0739e5bc630a812304c26ae0770473720aa78f4653f4b7d",
+      "files": {
+        "test.parquet": "ad4a396d560e99748a2a37ab80c165a90223ab5197393733437b6cee4d960e6d",
+        "train.parquet": "3973fd9521b6bb9f867527194adad17a4cd3ff1b1e94b40262ab07fd7ff05007",
+        "validation.parquet": "31ccdae9a2211d79e3c198ca8bafd988210196bfe69aa38108569ebd9f2a24d1"
+      },
+      "downloaded_at": "2026-12-02T10:12:13+00:00",
+      "licence": "Undefined; Twitter ToS compliance required; never redistribute text",
+      "note": ""
+    },
+    {
+      "name": "sbic",
+      "hf_id": "allenai/social_bias_frames",
+      "config": null,
+      "rows": 147139,
+      "rows_per_split": {
+        "train": 112900,
+        "validation": 16738,
+        "test": 17501
+      },
+      "sha256": "c2847c719911b17e9a025c83993023819894b823a0d2894f94db9dc35d63d03f",
+      "files": {
+        "test.parquet": "8a761a55465d18429845b47f6303b785e358939227b0601ceb6f57fc7e9618b2",
+        "train.parquet": "71c9ad2e943b425b5eb06ea077f78a9c0a6da10f471b8589ac3509fc0eb43227",
+        "validation.parquet": "59526f57cd33f8a5e3cb74f42a0e38c3928aa285366bdc73ccbce048942a4798"
+      },
+      "downloaded_at": "2026-12-02T10:12:55+00:00",
+      "licence": "CC BY 4.0",
+      "note": "dataset viewer disabled; fetched with `datasets`"
+    }
+  ]
+}

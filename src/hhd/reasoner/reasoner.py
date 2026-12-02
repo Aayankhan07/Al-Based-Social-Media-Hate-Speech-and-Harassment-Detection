@@ -11,7 +11,15 @@ from pydantic import ValidationError
 
 from hhd.config import Settings
 from hhd.reasoner.prompt import build_messages, load_policy, policy_clause_ids
-from hhd.reasoner.providers import AnthropicProvider, Message, OpenAIProvider, Provider, StubProvider
+from hhd.reasoner.providers import (
+    GROQ_DEFAULT_MODEL,
+    AnthropicProvider,
+    GroqProvider,
+    Message,
+    OpenAIProvider,
+    Provider,
+    StubProvider,
+)
 from hhd.schemas import PostRecord, ReasonerOutput, ScoreRecord
 
 log = logging.getLogger(__name__)
@@ -53,6 +61,14 @@ def parse_reasoner_json(text: str) -> ReasonerOutput:
         raise ValueError(f"reasoner output failed validation: {exc}") from exc
 
 
+def groq_model(model: str) -> str:
+    """Groq serves open models only; a Claude or GPT-5 default left in settings maps to gpt-oss-20b."""
+    if model.startswith(("claude-", "gpt-5")):
+        log.info("reasoner model %r is not served by Groq; using %s", model, GROQ_DEFAULT_MODEL)
+        return GROQ_DEFAULT_MODEL
+    return model
+
+
 def make_provider(settings: Settings) -> Provider:
     kind = settings.reasoner_provider.lower()
     if kind == "stub":
@@ -60,13 +76,25 @@ def make_provider(settings: Settings) -> Provider:
     if kind == "anthropic":
         return AnthropicProvider(settings.reasoner_model, api_key=settings.anthropic_api_key)
     if kind == "openai":
-        return OpenAIProvider(settings.reasoner_model, api_key=settings.openai_api_key)
+        return OpenAIProvider(
+            settings.reasoner_model, api_key=settings.openai_api_key, json_mode=settings.reasoner_json_mode
+        )
     if kind == "local":
         return OpenAIProvider(
             settings.reasoner_model,
             base_url=settings.local_llm_base_url,
             api_key=settings.openai_api_key,
             name="local",
+            json_mode=settings.reasoner_json_mode,
+        )
+    if kind == "groq":
+        return GroqProvider(
+            groq_model(settings.reasoner_model),
+            api_key=settings.groq_api_key,
+            base_url=settings.groq_base_url,
+            json_mode=settings.reasoner_json_mode,
+            reasoning_effort=settings.reasoner_reasoning_effort or "low",
+            rpm=settings.groq_rpm,
         )
     raise ValueError(f"unknown reasoner provider: {settings.reasoner_provider!r}")
 
@@ -102,7 +130,7 @@ class PolicyReasoner:
     def judge(
         self,
         post: PostRecord,
-        score: ScoreRecord,
+        score: ScoreRecord | None,
         parent_text: str | None = None,
         thread_summary: str | None = None,
     ) -> ReasonerOutput:
@@ -161,4 +189,11 @@ class PolicyReasoner:
         )
 
 
-__all__ = ["PolicyReasoner", "FAILED_RATIONALE", "parse_reasoner_json", "make_provider", "failed_output"]
+__all__ = [
+    "FAILED_RATIONALE",
+    "PolicyReasoner",
+    "failed_output",
+    "groq_model",
+    "make_provider",
+    "parse_reasoner_json",
+]

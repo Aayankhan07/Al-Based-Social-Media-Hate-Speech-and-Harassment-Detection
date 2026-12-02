@@ -168,10 +168,74 @@ export interface AuditRecord {
   policy_version: string;
   reviewer_id?: string | null;
   created_at: ISODateTime;
+  // Article 17 statement-of-reasons fields (absent on records written before Phase 3)
+  decided_by?: "fast_tier" | "policy_reasoner" | "reviewer" | "appeal_reviewer" | "system";
+  restriction?: string;
+  restriction_duration?: string | null;
+  territorial_scope?: string;
+  source?: "own_initiative" | "notice" | "appeal";
+  facts?: Record<string, unknown> & { summary?: string };
+  automation_detail?: Record<string, unknown>;
+  redress_options?: string[];
+  appeal_url?: string | null;
+  timestamps?: Record<string, string>;
+  supersedes?: string | null;
+  prev_hash?: string | null;
+  record_hash?: string | null;
+}
+
+export interface AuditValidation {
+  records: number;
+  valid: number;
+  ok: boolean;
+  invalid: { audit_id: string | null; problems: string[] }[];
+  chain: { ok: boolean; checked: number; first_bad: string | null };
 }
 
 // API-only shapes (Task 8). These are not pydantic models in schemas.py;
 // the client tolerates both bare arrays and `{items, total}` envelopes for lists.
+// Phase 4 queue and wellbeing shapes (src/hhd/api/routes_queue.py)
+export type QueueOrder = "triage" | "recent" | "interleaved";
+
+export interface QueueItem extends ModerationResult {
+  has_signal_alert?: boolean;
+  signal_authors?: number;
+  thread_root?: string | null;
+  /** Advisory harassment-model probability for the thread; null when the model is off. */
+  harassment_score?: number | null;
+}
+
+export interface ThreadEntry {
+  post: PostRecord;
+  system_decision?: Decision | null;
+  band?: string | null;
+  needs_review?: boolean | null;
+  is_selected: boolean;
+}
+
+export interface ThreadView {
+  root: string;
+  post_id: string;
+  items: ThreadEntry[];
+}
+
+export interface ReviewerSession {
+  reviewer_id: string;
+  active: boolean;
+  session_started_at?: ISODateTime | null;
+  last_activity_at?: ISODateTime | null;
+  items_reviewed: number;
+  minutes: number;
+  sessions_today: number;
+  item_cap: number;
+  minute_cap: number;
+  break_minutes: number;
+  daily_session_cap: number;
+  cap_reached: boolean;
+  reasons: string[];
+  break_remaining_minutes: number;
+}
+
 export interface Page<T> {
   items: T[];
   total: number;

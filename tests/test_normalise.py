@@ -26,8 +26,9 @@ def test_zero_width_removed() -> None:
     assert normalise_text("ha​te‍﻿") == "hate"
 
 
-def test_repeated_chars_collapsed_to_two() -> None:
-    assert normalise_text("sooooo goood") == "soo good"
+def test_repeated_chars_collapsed_to_dictionary_word_or_two() -> None:
+    assert normalise_text("sooooo goood") == "so good"  # known words fold to their spelling
+    assert normalise_text("qwxxxxz") == "qwxxz"  # unknown words keep two letters
 
 
 def test_case_preserved_and_nfkc() -> None:

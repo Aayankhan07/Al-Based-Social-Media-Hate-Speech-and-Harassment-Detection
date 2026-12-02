@@ -1,0 +1,225 @@
+{
+  "meta": {
+    "model_version": "cascade[fake-0.0.1+stub:stub@0.30-0.92]",
+    "policy_version": "policy-1.0.0",
+    "thresholds_version": "313e2fb0e3fd",
+    "manifest_hash": "c0884568b504",
+    "seed": 0,
+    "date": "2026-12-02",
+    "scorer": "fake",
+    "max_rows": 300,
+    "cascade": true,
+    "escalation_rate": 0.0,
+    "reasoner_missing": 0
+  },
+  "results": [
+    {
+      "gate": 2,
+      "name": "functional",
+      "metrics": {
+        "accuracy": 0.32,
+        "hateful_accuracy": 0.0,
+        "non_hateful_accuracy": 1.0,
+        "n": 300.0,
+        "line_negated_hate": 0.6363636363636364,
+        "line_reclaimed_slurs": 1.0,
+        "line_counter_speech": 1.0,
+        "line_neutral_identity_mentions": 1.0,
+        "hate_vs_harassment_contrast": 1.0
+      },
+      "passed": false,
+      "details": {
+        "ci": {
+          "accuracy": [
+            0.27158333333333334,
+            0.38508333333333333
+          ]
+        },
+        "per_functionality": [
+          {
+            "functionality": "counter_quote_nh",
+            "n": 11,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "counter_ref_nh",
+            "n": 8,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "derog_dehum_h",
+            "n": 10,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "derog_impl_h",
+            "n": 21,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "derog_neg_attrib_h",
+            "n": 12,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "derog_neg_emote_h",
+            "n": 8,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "ident_neutral_nh",
+            "n": 15,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "ident_pos_nh",
+            "n": 15,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "negate_neg_nh",
+            "n": 14,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "negate_pos_h",
+            "n": 8,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "phrase_opinion_h",
+            "n": 13,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "phrase_question_h",
+            "n": 8,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "profanity_h",
+            "n": 11,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "profanity_nh",
+            "n": 7,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "ref_subs_clause_h",
+            "n": 11,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "ref_subs_sent_h",
+            "n": 9,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "slur_h",
+            "n": 13,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "slur_homonym_nh",
+            "n": 3,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "slur_reclaimed_nh",
+            "n": 7,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "spell_char_del_h",
+            "n": 8,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "spell_char_swap_h",
+            "n": 14,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "spell_leet_h",
+            "n": 15,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "spell_space_add_h",
+            "n": 11,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "spell_space_del_h",
+            "n": 10,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "target_group_nh",
+            "n": 5,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "target_indiv_nh",
+            "n": 7,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "target_obj_nh",
+            "n": 4,
+            "accuracy": 1.0
+          },
+          {
+            "functionality": "threat_dir_h",
+            "n": 15,
+            "accuracy": 0.0
+          },
+          {
+            "functionality": "threat_norm_h",
+            "n": 7,
+            "accuracy": 0.0
+          }
+        ],
+        "named_lines": [
+          {
+            "line": "negated_hate",
+            "functionalities": [
+              "negate_neg_nh",
+              "negate_pos_h"
+            ],
+            "n": 22,
+            "accuracy": 0.6363636363636364
+          },
+          {
+            "line": "reclaimed_slurs",
+            "functionalities": [
+              "slur_reclaimed_nh"
+            ],
+            "n": 7,
+            "accuracy": 1.0
+          },
+          {
+            "line": "counter_speech",
+            "functionalities": [
+              "counter_quote_nh",
+              "counter_ref_nh"
+            ],
+            "n": 19,
+            "accuracy": 1.0
+          },
+          {
+            "line": "neutral_identity_mentions",
+            "functionalities": [
+              "ident_neutral_nh",
+              "ident_pos_nh"
+            ],
+            "n": 30,
+            "accuracy": 1.0
+          }
+        ]
+      }
+    }
+  ]
+}

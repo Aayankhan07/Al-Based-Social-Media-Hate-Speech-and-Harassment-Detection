@@ -111,7 +111,7 @@ def test_bias_score_and_subgroup_auc():
 
 
 def _cfg(**frames: pd.DataFrame) -> gates.GateConfig:
-    return gates.GateConfig(n_bootstrap=20, bench_n=5, bench_warmup=1, frames=frames)
+    return gates.GateConfig(n_bootstrap=20, bench_n=5, bench_warmup=1, bias_min_n=1, frames=frames)
 
 
 def test_score_frame_columns(fake_scorer: FakeScorer):

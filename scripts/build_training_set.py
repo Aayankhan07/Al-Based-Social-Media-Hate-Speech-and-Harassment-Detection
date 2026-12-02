@@ -46,6 +46,22 @@ VAL_FRACTION = 0.10
 # Datasets never trained on (docs/05 section 3).
 NEVER_TRAIN = {"hatecheck"}
 
+# Held out of training by default so Gate 4 measures a genuinely unseen dataset. The data
+# plan names Implicit Hate for this, but its access is pending, so Davidson takes its
+# place (ADR-026). Override with --holdout.
+DEFAULT_HOLDOUT = ("davidson",)
+
+# Civil Comments has 1.8M rows; the model plan keeps a stratified 150k subsample.
+CIVIL_CAP = 150_000
+CIVIL_TOXIC_SHARE = 0.5  # at most half of the cap is toxic rows
+
+# Augmentation (docs/05 section 6): EDA copies of positives first, obfuscated copies second.
+EDA_SHARE = 1.0  # one EDA copy per hate3=hate row
+OBFUSCATE_SHARE = 0.10  # one obfuscated copy for 10% of positives
+# Perturbations used for training; the rest of eval.data.adversarial_transforms stays held
+# out so the robustness suite measures attacks the model never saw.
+AUGMENT_TRANSFORMS = ("homoglyph", "leet", "spacing")
+
 # ---------------------------------------------------------------------------
 # Target-group vocabulary mapping (docs/05 section 2.4)
 # ---------------------------------------------------------------------------
@@ -206,6 +222,18 @@ def _majority(values: list[Any]) -> Any | None:
     return None
 
 
+def _seq(value: Any) -> list[Any]:
+    """List from a list, tuple or numpy array (parquet returns arrays); [] for None/NaN."""
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if hasattr(value, "tolist"):
+        out = value.tolist()
+        return out if isinstance(out, list) else [out]
+    return []
+
+
 def _hatexplain_label_name(value: Any, names: tuple[str, ...] = ("hatespeech", "normal", "offensive")) -> str:
     if isinstance(value, str):
         return value.lower()
@@ -216,12 +244,13 @@ def map_hatexplain(df: pd.DataFrame, split: str | None = None) -> pd.DataFrame:
     """HateXplain: majority hate3, toxic 1 for hate/offensive, identity_attack, majority targets, majority rationales."""
     rows: list[dict[str, Any]] = []
     for rec in df.to_dict("records"):
-        tokens = list(rec.get("post_tokens") or [])
+        tokens = _seq(rec.get("post_tokens"))
         if not tokens:
             continue
         text = " ".join(str(t) for t in tokens)
-        ann = rec.get("annotators") or {}
-        labels = [_hatexplain_label_name(v) for v in list(ann.get("label") or [])]
+        ann = rec.get("annotators")
+        ann = ann if isinstance(ann, dict) else {}
+        labels = [_hatexplain_label_name(v) for v in _seq(ann.get("label"))]
         label = _majority(labels)
         hate3 = (
             {"hatespeech": "hate", "offensive": "offensive", "normal": "normal"}.get(label) if label else None
@@ -229,7 +258,7 @@ def map_hatexplain(df: pd.DataFrame, split: str | None = None) -> pd.DataFrame:
         toxic: float | None = None if hate3 is None else (0.0 if hate3 == "normal" else 1.0)
 
         # targets: groups named by a majority of annotators
-        per_annotator = [list(t or []) for t in list(ann.get("target") or [])]
+        per_annotator = [_seq(t) for t in _seq(ann.get("target"))]
         n_ann = len(per_annotator) or 1
         counts: Counter[str] = Counter()
         for tlist in per_annotator:
@@ -254,7 +283,7 @@ def map_hatexplain(df: pd.DataFrame, split: str | None = None) -> pd.DataFrame:
         severity = 0 if hate3 == "normal" else None
 
         spans: list[list[int]] | None = None
-        rationales = [list(r) for r in list(rec.get("rationales") or []) if r is not None and len(r) > 0]
+        rationales = [_seq(r) for r in _seq(rec.get("rationales")) if len(_seq(r)) > 0]
         if hate3 in ("hate", "offensive") and rationales:
             spans = hatexplain_rationale_spans(tokens, rationales)
 
@@ -616,6 +645,51 @@ SPLIT_AWARE = {"hatexplain", "civil_comments", "olid", "sbic", "toxigen"}
 # ---------------------------------------------------------------------------
 
 
+CLAUSE_TO_HARASS = {"R1": "insult", "R2": "threat", "R3": "sexual_harassment", "R4": "identity_attack"}
+
+
+def map_feedback(records: list[dict[str, Any]]) -> pd.DataFrame:
+    """Reviewer and appeal decisions exported by ``hhd training export`` (FR-31).
+
+    The final human label wins over the model's. Hate maps to ``hate3 = hate``; harassment
+    clauses R1 to R4 map to ``harass_type`` with ``hate3`` masked (harassment of a person is
+    not the offensive class); thread-level clauses R5/R6 inform ``toxic`` only, since the post
+    alone may be mild; ``none`` (including exceptions E1 to E3) is a full negative.
+    """
+    rows = []
+    for rec in records:
+        text = _clean_text(rec.get("text"))
+        label = rec.get("label") or {}
+        if text is None or not isinstance(label, dict):
+            continue
+        category = str(label.get("category", "none"))
+        clause = str(label.get("policy_clause", "none"))
+        severity = label.get("severity")
+        targets = [t for t in (label.get("target") or []) if t in TARGET_GROUPS]
+        row: dict[str, Any] = {
+            "text": text, "hate3": None, "toxic": None, "harass_type": None, "target": None,
+            "severity": None, "rationale_spans": None, "source": "feedback", "author": None, "split": None,
+        }  # fmt: skip
+        if category == "hate":
+            row.update(hate3="hate", toxic=1.0, target=targets or None, severity=severity,
+                       harass_type=["identity_attack"] if targets else None)  # fmt: skip
+        elif category == "harassment" and clause in CLAUSE_TO_HARASS:
+            row.update(toxic=1.0, harass_type=[CLAUSE_TO_HARASS[clause]], severity=severity)
+        elif category == "harassment":
+            row.update(toxic=1.0)
+        else:
+            row.update(hate3="normal", toxic=0.0, harass_type=[], target=["none"], severity=0)
+        rows.append(row)
+    return _frame(rows)
+
+
+def read_feedback(path: Path) -> pd.DataFrame:
+    import json
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return map_feedback([json.loads(line) for line in lines if line.strip()])
+
+
 def dedupe(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     """Drop exact duplicates by normalised text, keeping the first occurrence."""
     if df.empty:
@@ -682,13 +756,111 @@ def _read_raw(raw_root: Path, name: str) -> dict[str, pd.DataFrame]:
     return {p.stem: pd.read_parquet(p) for p in sorted(folder.glob("*.parquet"))}
 
 
-def build(raw_root: Path, datasets: list[str] | None = None) -> tuple[pd.DataFrame, dict[str, Any]]:
+def eval_text_keys() -> set[str]:
+    """Normalised keys of every evaluation text (HateCheck, HateXplain test, OLID test,
+    held-out Davidson, the Jigsaw bias set). Training rows matching one are dropped."""
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from eval import datasets as evds
+
+    loaders = {
+        "hatecheck": lambda: evds.load_hatecheck(),
+        "hatexplain_test": lambda: evds.load_hatexplain(split="test"),
+        "olid_test": lambda: evds.load_olid(split="test"),
+        "davidson": lambda: evds.load_davidson(),
+        "jigsaw_bias": lambda: evds.load_civil_comments_identity(),
+    }
+    keys: set[str] = set()
+    for name, load in loaders.items():
+        try:
+            frame = load()
+        except Exception as exc:  # noqa: BLE001 - a missing eval set must not block a build
+            print(f"eval overlap check: {name} unavailable ({exc.__class__.__name__}); skipped")
+            continue
+        keys.update(frame["text"].astype(str).map(normalised_key))
+    return keys
+
+
+def cap_source(df: pd.DataFrame, source: str, cap: int, toxic_share: float, seed: int) -> pd.DataFrame:
+    """Keep at most ``cap`` rows of ``source``: toxic rows up to ``toxic_share`` of the cap,
+    the rest filled with non-toxic rows. Other sources pass through unchanged."""
+    mine = df["source"] == source
+    part = df[mine]
+    if len(part) <= cap:
+        return df
+    tox = part[part["toxic"].fillna(0.0) >= 0.5]
+    non = part.drop(tox.index)
+    n_tox = min(len(tox), int(cap * toxic_share))
+    n_non = min(len(non), cap - n_tox)
+    kept = pd.concat([tox.sample(n=n_tox, random_state=seed), non.sample(n=n_non, random_state=seed)])
+    return pd.concat([df[~mine], kept]).sort_index()
+
+
+def _eda(text: str, rng: random.Random, alpha: float = 0.1) -> str:
+    """EDA without a thesaurus: random swap, deletion or insertion of existing words
+    (Wei and Zou 2019). Synonym replacement is skipped to avoid a WordNet dependency."""
+    words = text.split()
+    if len(words) < 4:
+        return text
+    n = max(1, int(alpha * len(words)))
+    op = rng.choice(("swap", "delete", "insert"))
+    if op == "swap":
+        for _ in range(n):
+            i, j = rng.randrange(len(words)), rng.randrange(len(words))
+            words[i], words[j] = words[j], words[i]
+    elif op == "delete":
+        words = [w for w in words if rng.random() > alpha] or [rng.choice(words)]
+    else:
+        for _ in range(n):
+            words.insert(rng.randrange(len(words) + 1), rng.choice(words))
+    return " ".join(words)
+
+
+def augment(train: pd.DataFrame, seed: int = SPLIT_SEED) -> pd.DataFrame:
+    """Return augmented copies of training positives (never of evaluation data).
+
+    EDA: one copy per ``hate3 == hate`` row. Obfuscation: one copy for 10% of positives
+    (hate3 hate/offensive or toxic), using only AUGMENT_TRANSFORMS. Copies keep every
+    label except rationale spans, whose character offsets no longer line up.
+    """
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from eval.data.adversarial_transforms import TRANSFORMS
+
+    rng = random.Random(seed)
+    hate = train[train["hate3"] == "hate"]
+    positives = train[(train["hate3"].isin(["hate", "offensive"])) | (train["toxic"].fillna(0.0) >= 0.5)]
+    rows: list[dict[str, Any]] = []
+    for rec in hate.to_dict("records"):
+        if rng.random() < EDA_SHARE:
+            new = _eda(rec["text"], rng)
+            if new != rec["text"]:
+                rows.append({**rec, "text": new, "rationale_spans": None, "source": f"{rec['source']}+eda"})
+    for rec in positives.to_dict("records"):
+        if rng.random() < OBFUSCATE_SHARE:
+            name = rng.choice(AUGMENT_TRANSFORMS)
+            new = TRANSFORMS[name](rec["text"], rng)
+            if new != rec["text"]:
+                rows.append({**rec, "text": new, "rationale_spans": None, "source": f"{rec['source']}+{name}"})
+    return pd.DataFrame(rows, columns=train.columns)
+
+
+def build(
+    raw_root: Path,
+    datasets: list[str] | None = None,
+    *,
+    holdout: tuple[str, ...] = (),
+    civil_cap: int | None = None,
+    drop_eval_overlap: bool = False,
+    do_augment: bool = False,
+    feedback: Path | None = None,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Map every available dataset, concatenate, dedupe and assign splits. Returns (frame, stats)."""
     names = datasets or list(MAPPERS)
     parts: list[pd.DataFrame] = []
     stats: dict[str, Any] = {"per_source": {}, "missing": []}
     for name in names:
-        if name in NEVER_TRAIN:
+        if name in NEVER_TRAIN or name in holdout:
             continue
         mapper = MAPPERS[name]
         splits = _read_raw(raw_root, name)
@@ -700,12 +872,38 @@ def build(raw_root: Path, datasets: list[str] | None = None) -> tuple[pd.DataFra
             if not mapped.empty:
                 parts.append(mapped)
                 stats["per_source"][name] = stats["per_source"].get(name, 0) + len(mapped)
+    if feedback is not None:
+        fb = read_feedback(feedback)
+        stats["per_source"]["feedback"] = len(fb)
+        if not fb.empty:
+            # Reviewer labels go first so that, when dedupe finds the same text in a public
+            # dataset, the human decision is the copy that is kept.
+            parts.insert(0, fb)
     if not parts:
         return _frame([]), stats
     df = pd.concat(parts, ignore_index=True)
     df, removed = dedupe(df)
     stats["duplicates_removed"] = removed
     df["_split"] = assign_split(df)
+    stats["held_out"] = sorted(holdout)
+    if drop_eval_overlap:
+        keys = eval_text_keys()
+        hit = df["text"].map(normalised_key).isin(keys)
+        stats["eval_overlap_removed"] = int(hit.sum())
+        df = df[~hit].reset_index(drop=True)
+    if civil_cap:
+        before = int((df["source"] == "civil_comments").sum())
+        capped = []
+        for split_name, group in df.groupby("_split"):
+            cap = civil_cap if split_name == "train" else max(1, int(civil_cap * VAL_FRACTION))
+            capped.append(cap_source(group, "civil_comments", cap, CIVIL_TOXIC_SHARE, SPLIT_SEED))
+        df = pd.concat(capped).reset_index(drop=True)
+        stats["civil_comments_capped"] = f"{before} -> {int((df['source'] == 'civil_comments').sum())}"
+    if do_augment:
+        extra = augment(df[df["_split"] == "train"])
+        extra["_split"] = "train"
+        stats["augmented"] = extra["source"].str.split("+").str[1].value_counts().to_dict()
+        df = pd.concat([df, extra], ignore_index=True)
     return df, stats
 
 
@@ -863,6 +1061,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--smoke", action="store_true", help="Write a tiny synthetic placeholder set (offline)."
     )
     parser.add_argument("--smoke-rows", type=int, default=120)
+    parser.add_argument(
+        "--holdout",
+        default=",".join(DEFAULT_HOLDOUT),
+        help="comma-separated datasets kept out of training for Gate 4 ('' for none)",
+    )
+    parser.add_argument("--civil-cap", type=int, default=CIVIL_CAP, help="Civil Comments rows kept in train (0 = all)")
+    parser.add_argument("--no-augment", action="store_true", help="skip EDA and obfuscation copies")
+    parser.add_argument("--feedback", type=Path, default=None, help="JSONL from `hhd training export` (Phase 5 retrain)")
+    parser.add_argument("--keep-eval-overlap", action="store_true", help="skip removal of texts found in eval sets")
     return parser
 
 
@@ -881,7 +1088,16 @@ def main(argv: list[str] | None = None) -> int:
     unknown = [n for n in names if n not in MAPPERS]
     if unknown:
         raise SystemExit(f"Unknown dataset(s): {unknown}; known: {list(MAPPERS)}")
-    df, stats = build(args.raw, names)
+    holdout = tuple(n.strip() for n in args.holdout.split(",") if n.strip())
+    df, stats = build(
+        args.raw,
+        names,
+        holdout=holdout,
+        civil_cap=args.civil_cap or None,
+        drop_eval_overlap=not args.keep_eval_overlap,
+        do_augment=not args.no_augment,
+        feedback=args.feedback,
+    )
     if df.empty:
         print(
             f"No raw datasets found under {args.raw}. Run scripts/download_datasets.py first, or use --smoke."
@@ -892,6 +1108,9 @@ def main(argv: list[str] | None = None) -> int:
     if stats["missing"]:
         print(f"Missing (not downloaded): {stats['missing']}")
     print(f"Duplicates removed: {stats.get('duplicates_removed', 0)}")
+    for key in ("held_out", "eval_overlap_removed", "civil_comments_capped", "augmented"):
+        if key in stats:
+            print(f"{key}: {stats[key]}")
     print(f"Written to {args.out}: {counts}")
     return 0
 

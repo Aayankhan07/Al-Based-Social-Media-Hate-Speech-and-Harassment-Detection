@@ -2,6 +2,12 @@
 data/raw/
 data/interim/
 data/processed/
+data/drill/
+data/*.db
+data/*.db-*
+data/**/*.db
+data/**/*.db-*
+data/*.cursor
 !data/**/manifest.json
 !data/**/*.md
 
@@ -44,3 +50,6 @@ Thumbs.db
 # Stray nested git metadata
 .git-github-stub/
 README.github-stub.md
+
+# Reasoner answer cache (quotes dataset text in spans; rebuildable)
+reports/reasoner_cache/

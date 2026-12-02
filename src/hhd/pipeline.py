@@ -349,9 +349,10 @@ def build_default_pipeline(settings: Settings, actions: list[ActionSink] | None 
     from hhd.storage.repo import Repo
 
     sinks: list[ActionSink] = list(actions or [])
-    if settings.labeler_token:
-        sinks.append(LabelerClient(settings.labeler_url, settings.labeler_token))
     repo = Repo(init_db(settings.database_url))
+    if settings.labeler_token:
+        # The repo records which labels are live per URI so overturns negate exactly those.
+        sinks.append(LabelerClient(settings.labeler_url, settings.labeler_token, state=repo))
     aggregator = HarassmentAggregator(settings)
     # Rebuild aggregator state from persisted flagged events so a restart keeps history.
     lookback = max(timedelta(days=settings.repeat_window_days), timedelta(hours=settings.pile_on_window_hours))

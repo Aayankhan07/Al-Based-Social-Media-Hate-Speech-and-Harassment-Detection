@@ -14,7 +14,9 @@ const API_URL = (process.env.HHD_API_URL ?? "http://localhost:8000").replace(/\/
 const API_TOKEN = process.env.HHD_API_TOKEN ?? "";
 
 const PREFIX = "/api/hhd/";
-const ALLOWED_PREFIXES = ["queue", "results", "reviews", "appeals", "audit", "stats", "policy", "settings"];
+const ALLOWED_PREFIXES = ["queue", "results", "reviews", "appeals", "audit", "stats", "policy", "settings", "threads", "reviewers"];
+// Every forwarded call goes to the versioned API.
+const API_VERSION = "v1";
 
 /**
  * Uses the raw (still percent-encoded) pathname rather than the decoded catch-all
@@ -47,7 +49,7 @@ async function forward(req: NextRequest): Promise<NextResponse> {
   if (path === null) {
     return NextResponse.json({ detail: "not found" }, { status: 404 });
   }
-  const target = `${API_URL}/${path}${req.nextUrl.search}`;
+  const target = `${API_URL}/${API_VERSION}/${path}${req.nextUrl.search}`;
   const headers: Record<string, string> = { Accept: "application/json", Authorization: `Bearer ${API_TOKEN}` };
   const contentType = req.headers.get("content-type");
   if (contentType) headers["Content-Type"] = contentType;
@@ -64,10 +66,10 @@ async function forward(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ detail: `cannot reach API at ${API_URL} (${(err as Error).message})` }, { status: 502 });
   }
   const body = upstream.status === 204 ? null : await upstream.text();
-  return new NextResponse(body, {
-    status: upstream.status,
-    headers: { "Content-Type": upstream.headers.get("content-type") ?? "application/json" },
-  });
+  const outHeaders: Record<string, string> = { "Content-Type": upstream.headers.get("content-type") ?? "application/json" };
+  const total = upstream.headers.get("x-total-count");
+  if (total !== null) outHeaders["X-Total-Count"] = total;
+  return new NextResponse(body, { status: upstream.status, headers: outHeaders });
 }
 
 export const GET = forward;

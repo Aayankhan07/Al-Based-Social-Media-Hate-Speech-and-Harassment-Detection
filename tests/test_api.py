@@ -75,7 +75,9 @@ class InMemoryRepo:
     def get_result(self, post_id: str) -> ModerationResult | None:
         return self.results.get(post_id)
 
-    def queue(self, limit: int = 50, offset: int = 0, min_severity: int = 0) -> list[ModerationResult]:
+    def queue(
+        self, limit: int = 50, offset: int = 0, min_severity: int = 0, **_: Any
+    ) -> list[ModerationResult]:
         items = [
             r
             for r in self.results.values()
@@ -122,7 +124,9 @@ class InMemoryRepo:
         }
 
 
-def fake_make_audit(obj: Any, settings: Settings, automated: bool, reviewer_id: str | None = None) -> AuditRecord:
+def fake_make_audit(
+    obj: Any, settings: Settings, automated: bool, reviewer_id: str | None = None, **_: Any
+) -> AuditRecord:
     if isinstance(obj, ModerationResult):
         post, decision, model_version = obj.post, obj.system_decision, obj.score.model_version
         platform, ref = post.platform, post.uri or post.post_id
@@ -363,4 +367,4 @@ def test_openapi_has_tags(client: TestClient) -> None:
     spec = client.get("/openapi.json").json()
     names = {t["name"] for t in spec["tags"]}
     assert {"health", "scoring", "queue", "appeals", "audit", "policy", "settings"} <= names
-    assert spec["paths"]["/moderate"]["post"]["tags"] == ["scoring"]
+    assert spec["paths"]["/v1/moderate"]["post"]["tags"] == ["scoring"]

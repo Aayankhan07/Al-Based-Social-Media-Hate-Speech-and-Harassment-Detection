@@ -3,13 +3,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, getQueue, postReview } from "@/lib/api";
 import { formatDate, pct, useReviewerId } from "@/lib/reviewer";
-import type { ActionName, Decision, ModerationResult } from "@/lib/types";
+import type { ActionName, Decision, ModerationResult, QueueItem, QueueOrder, SignalName } from "@/lib/types";
 import DecisionBadge from "./DecisionBadge";
 import HighlightedText from "./HighlightedText";
+import SessionBar from "./SessionBar";
 import SignalBadges from "./SignalBadges";
+import SoftText from "./SoftText";
+import ThreadPanel from "./ThreadPanel";
 import styles from "./QueuePage.module.css";
 
 const PAGE_SIZE = 50;
+const SOFTEN_KEY = "hhd.soften";
+
+/** Content-softening preference, kept per browser (a convenience, not a record). */
+function useSoften(): [boolean, (v: boolean) => void] {
+  const [soften, setSoften] = useState(false);
+  useEffect(() => {
+    try {
+      setSoften(window.localStorage.getItem(SOFTEN_KEY) === "1");
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  const update = useCallback((v: boolean) => {
+    setSoften(v);
+    try {
+      window.localStorage.setItem(SOFTEN_KEY, v ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  return [soften, update];
+}
 
 type Verdict = "approve" | "reject" | "warn" | "hide";
 
@@ -41,10 +66,16 @@ function topEntry(map: Record<string, number>): [string, number] | null {
 }
 
 export default function QueuePage() {
-  const [items, setItems] = useState<ModerationResult[]>([]);
+  const [items, setItems] = useState<QueueItem[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [minSeverity, setMinSeverity] = useState<number | undefined>(undefined);
+  const [order, setOrder] = useState<QueueOrder>("interleaved");
+  const [signal, setSignal] = useState<SignalName | undefined>(undefined);
+  const [soften, setSoften] = useSoften();
+  const [reveal, setReveal] = useState(0);
+  const [blocked, setBlocked] = useState(false);
+  const [sessionTick, setSessionTick] = useState(0);
   const [selected, setSelected] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +90,7 @@ export default function QueuePage() {
     setLoading(true);
     setError(null);
     try {
-      const page = await getQueue(PAGE_SIZE, offset, minSeverity);
+      const page = await getQueue(PAGE_SIZE, offset, minSeverity, order, signal);
       setItems(page.items);
       setTotal(page.total);
       setSelected(0);
@@ -68,7 +99,7 @@ export default function QueuePage() {
     } finally {
       setLoading(false);
     }
-  }, [offset, minSeverity]);
+  }, [offset, minSeverity, order, signal]);
 
   useEffect(() => {
     void load();
@@ -85,6 +116,10 @@ export default function QueuePage() {
   const decide = useCallback(
     async (verdict: Verdict) => {
       if (!current || submitting) return;
+      if (blocked) {
+        setError("A break is due: decisions are paused until the session caps reset.");
+        return;
+      }
       if (!reviewerId.trim()) {
         setError("Set a reviewer id in the header before deciding.");
         return;
@@ -104,13 +139,14 @@ export default function QueuePage() {
         setTotal((t) => Math.max(0, t - 1));
         setSelected((s) => Math.min(s, Math.max(0, items.length - 2)));
         setNote("");
+        setSessionTick((t) => t + 1);
       } catch (err) {
         setError(errorMessage(err));
       } finally {
         setSubmitting(false);
       }
     },
-    [current, submitting, reviewerId, note, selected, items.length],
+    [current, submitting, reviewerId, note, selected, items.length, blocked],
   );
 
   useEffect(() => {
@@ -146,6 +182,9 @@ export default function QueuePage() {
         case "n":
           e.preventDefault();
           noteRef.current?.focus();
+          break;
+        case "v":
+          setReveal((r) => r + 1);
           break;
         default:
           return;
@@ -184,6 +223,37 @@ export default function QueuePage() {
             <option value="3">3</option>
           </select>
         </label>
+        <label>
+          Order{" "}
+          <select
+            value={order}
+            onChange={(e) => {
+              setOffset(0);
+              setOrder(e.target.value as QueueOrder);
+            }}
+          >
+            <option value="interleaved">interleaved (2 high, 1 lower)</option>
+            <option value="triage">triage</option>
+            <option value="recent">most recent</option>
+          </select>
+        </label>
+        <label>
+          Signal{" "}
+          <select
+            value={signal ?? ""}
+            onChange={(e) => {
+              setOffset(0);
+              setSignal(e.target.value === "" ? undefined : (e.target.value as SignalName));
+            }}
+          >
+            <option value="">any</option>
+            <option value="pile_on">pile_on</option>
+            <option value="repeat_targeting">repeat_targeting</option>
+          </select>
+        </label>
+        <label>
+          <input type="checkbox" checked={soften} onChange={(e) => setSoften(e.target.checked)} /> Soften content
+        </label>
         <span className="muted">
           {loading ? "loading…" : `${items.length} of ${total} items`}
         </span>
@@ -200,9 +270,11 @@ export default function QueuePage() {
         </span>
       </div>
 
+      <SessionBar reviewerId={reviewerId.trim()} refreshKey={sessionTick} onBlockedChange={setBlocked} />
+
       <p className={`${styles.help} muted`}>
         Keys: <kbd>j</kbd>/<kbd>k</kbd> move, <kbd>a</kbd> approve system decision, <kbd>r</kbd> reject (no action), <kbd>w</kbd> warn,{" "}
-        <kbd>h</kbd> hide, <kbd>n</kbd> note, <kbd>Esc</kbd> leave a field.
+        <kbd>h</kbd> hide, <kbd>v</kbd> show softened text, <kbd>n</kbd> note, <kbd>Esc</kbd> leave a field.
       </p>
 
       {error && (
@@ -233,7 +305,7 @@ export default function QueuePage() {
                   <DecisionBadge decision={it.system_decision} />
                   <span className="muted">{it.post.platform}</span>
                 </span>
-                <span className={styles.itemText}>{it.post.text}</span>
+                <span className={styles.itemText}>{soften ? "Softened text (select to review)" : it.post.text}</span>
                 <span className={styles.itemMeta}>
                   <span className="muted">{formatDate(it.created_at)}</span>
                   <SignalBadges signals={it.signals} />
@@ -255,9 +327,17 @@ export default function QueuePage() {
                 <SignalBadges signals={current.signals} />
               </div>
 
-              <p className={styles.postText}>
-                <HighlightedText text={current.post.text} spans={current.score.rationale} />
-              </p>
+              {/* Rationale spans index the text the fast tier scored: the normalised text when present. */}
+              <SoftText soften={soften} revealKey={current.post.post_id} revealSignal={reveal}>
+                <p className={styles.postText}>
+                  <HighlightedText text={current.post.text_norm ?? current.post.text} spans={current.score.rationale} />
+                </p>
+                {current.post.text_norm && current.post.text_norm !== current.post.text ? (
+                  <p className={`${styles.postMeta} muted`}>
+                    Original: <span>{current.post.text}</span>
+                  </p>
+                ) : null}
+              </SoftText>
               <p className={`${styles.postMeta} muted`}>
                 {current.post.platform} · author <code>{current.post.author_id}</code>
                 {current.post.lang ? ` · ${current.post.lang}` : ""}
@@ -278,6 +358,22 @@ export default function QueuePage() {
                 </dd>
                 <dt>Confidence</dt>
                 <dd>{pct(confidence)}</dd>
+                {current.signals.length ? (
+                  <>
+                    <dt>Harassment signals</dt>
+                    <dd>
+                      {current.signals.map((s) => `${s.signal} (${s.level}, ${s.author_ids.length} authors)`).join("; ")}
+                      {current.harassment_score !== null && current.harassment_score !== undefined ? (
+                        <span className="muted"> · thread model {pct(current.harassment_score)}</span>
+                      ) : null}
+                    </dd>
+                  </>
+                ) : current.harassment_score !== null && current.harassment_score !== undefined ? (
+                  <>
+                    <dt>Thread model</dt>
+                    <dd>{pct(current.harassment_score)}</dd>
+                  </>
+                ) : null}
                 <dt>Severity</dt>
                 <dd>
                   {severity}
@@ -318,6 +414,8 @@ export default function QueuePage() {
                 ) : null}
               </dl>
 
+              {current.signals.length ? <ThreadPanel postId={current.post.post_id} soften={soften} /> : null}
+
               <label className={styles.noteLabel}>
                 Note (optional)
                 <textarea
@@ -330,16 +428,16 @@ export default function QueuePage() {
               </label>
 
               <div className={styles.actions} role="group" aria-label="Decision">
-                <button type="button" className="primary" onClick={() => void decide("approve")} disabled={submitting}>
+                <button type="button" className="primary" onClick={() => void decide("approve")} disabled={submitting || blocked}>
                   Approve system decision <kbd>a</kbd>
                 </button>
-                <button type="button" onClick={() => void decide("reject")} disabled={submitting}>
+                <button type="button" onClick={() => void decide("reject")} disabled={submitting || blocked}>
                   Reject (no action) <kbd>r</kbd>
                 </button>
-                <button type="button" onClick={() => void decide("warn")} disabled={submitting}>
+                <button type="button" onClick={() => void decide("warn")} disabled={submitting || blocked}>
                   Warn <kbd>w</kbd>
                 </button>
-                <button type="button" className="danger" onClick={() => void decide("hide")} disabled={submitting}>
+                <button type="button" className="danger" onClick={() => void decide("hide")} disabled={submitting || blocked}>
                   Hide <kbd>h</kbd>
                 </button>
               </div>

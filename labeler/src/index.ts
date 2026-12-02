@@ -5,14 +5,18 @@
  * endpoints) and adds one private route, `POST /label`, that the Python
  * `LabelerClient` in `src/hhd/actions` calls to emit or negate a label.
  *
- * Only two label values exist: `warn` and `hide`. Nothing is ever deleted.
+ * Label values are the policy categories declared in labels.ts (`hate-speech`,
+ * `harassment`, `pile-on`, `repeat-targeting`), each with `defaultSetting: warn`.
+ * `hide` is only ever a subscriber's own choice. A withdrawn label is negated
+ * (`neg: true`); nothing is ever deleted and no global `!` label is ever emitted.
  */
 import "dotenv/config";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { LabelerServer } from "@skyware/labeler";
+import { LABEL_VALUES, assertSafeDefinitions } from "./labels.js";
 
-const LABEL_VALUES = ["warn", "hide"] as const;
-type LabelValue = (typeof LABEL_VALUES)[number];
+type LabelValue = string;
+assertSafeDefinitions();
 
 interface LabelRequestBody {
   uri: string;
@@ -44,7 +48,7 @@ if (!Number.isInteger(port) || port <= 0) {
 const server = new LabelerServer({ did, signingKey, dbPath });
 
 function isLabelValue(value: unknown): value is LabelValue {
-  return typeof value === "string" && (LABEL_VALUES as readonly string[]).includes(value);
+  return typeof value === "string" && LABEL_VALUES.includes(value);
 }
 
 type Validation = { ok: true; data: LabelRequestBody } | { ok: false; error: string };

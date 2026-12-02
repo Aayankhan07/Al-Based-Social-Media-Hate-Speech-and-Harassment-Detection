@@ -1,0 +1,110 @@
+<!--
+  Label Studio labelling config, reply level, annotation guidelines v1.0 (docs/09-annotation-guidelines.md).
+  One task per reply. Task data (written by scripts/sample_threads.py):
+    $context  parent, root and earlier replies, oldest first (read-only)
+    $text     the reply being labelled
+    $thread_id, $post_id, $parent_id, $author_id, $target_id, $created_at, $stratum, $sample_weight (kept for export)
+  Fast-tier rationale spans arrive as a pre-annotation (prediction) so the highlight is shown first (section 10).
+  Field names are the keys scripts/export_annotations.py reads; change both together.
+-->
+<View>
+  <Style>
+    .ctx { background: #f6f6f6; padding: 8px; border-radius: 4px; max-height: 260px; overflow-y: auto; font-size: 90%; }
+    .reply { border-left: 4px solid #888; padding: 6px 10px; margin: 8px 0; }
+    .hint { color: #555; font-size: 85%; }
+  </Style>
+
+  <Header value="Thread context (parent, root and earlier replies; policy D7)" size="5"/>
+  <View className="ctx">
+    <Text name="context" value="$context"/>
+  </View>
+
+  <Header value="Reply to label" size="5"/>
+  <View className="reply">
+    <Text name="text" value="$text" granularity="word"/>
+  </View>
+  <View className="hint">
+    <Text name="wellbeing" value="You may skip this item or stop the session at any time. Sessions: at most 45 minutes and 150 items."/>
+  </View>
+
+  <Header value="Rationale: smallest span that makes the reply violating (hate or offensive only; 3.6)" size="6"/>
+  <Labels name="rationale" toName="text">
+    <Label value="rationale" background="#e4572e"/>
+  </Labels>
+
+  <Header value="hate3 as a distribution: probability for each class (normalised on export; 3.1, 6)" size="6"/>
+  <View style="display: flex; gap: 2em;">
+    <View>
+      <Text name="h_hate" value="hate"/>
+      <Choices name="hate3_hate" toName="text" choice="single-radio" showInline="true" required="true">
+        <Choice value="0"/><Choice value="0.25"/><Choice value="0.5"/><Choice value="0.75"/><Choice value="1"/>
+      </Choices>
+    </View>
+    <View>
+      <Text name="h_off" value="offensive"/>
+      <Choices name="hate3_offensive" toName="text" choice="single-radio" showInline="true" required="true">
+        <Choice value="0"/><Choice value="0.25"/><Choice value="0.5"/><Choice value="0.75"/><Choice value="1"/>
+      </Choices>
+    </View>
+    <View>
+      <Text name="h_norm" value="normal"/>
+      <Choices name="hate3_normal" toName="text" choice="single-radio" showInline="true" required="true">
+        <Choice value="0"/><Choice value="0.25"/><Choice value="0.5"/><Choice value="0.75"/><Choice value="1"/>
+      </Choices>
+    </View>
+  </View>
+
+  <Header value="toxic: probability a reasonable participant would leave because of this reply (3.2)" size="6"/>
+  <Choices name="toxic" toName="text" choice="single-radio" showInline="true" required="true">
+    <Choice value="0"/><Choice value="0.25"/><Choice value="0.5"/><Choice value="0.75"/><Choice value="1"/>
+  </Choices>
+
+  <Header value="harass_type (decide the target first, C5; 3.3)" size="6"/>
+  <Choices name="harass_type" toName="text" choice="multiple" showInline="true">
+    <Choice value="insult"/>
+    <Choice value="threat"/>
+    <Choice value="identity_attack"/>
+    <Choice value="sexual_harassment"/>
+  </Choices>
+
+  <Header value="target: protected attribute attacked through (3.4)" size="6"/>
+  <Choices name="target" toName="text" choice="multiple" showInline="true" required="true">
+    <Choice value="race_ethnicity"/>
+    <Choice value="religion"/>
+    <Choice value="gender"/>
+    <Choice value="sexual_orientation"/>
+    <Choice value="disability"/>
+    <Choice value="nationality_origin"/>
+    <Choice value="caste"/>
+    <Choice value="age"/>
+    <Choice value="other"/>
+    <Choice value="none"/>
+  </Choices>
+
+  <Header value="severity (D6; choose the lower level when unsure; 3.5)" size="6"/>
+  <Choices name="severity" toName="text" choice="single-radio" showInline="true" required="true">
+    <Choice value="0" hint="none"/>
+    <Choice value="1" hint="profanity, mild insult, ambiguous stereotype"/>
+    <Choice value="2" hint="slur, targeted insult, dehumanising comparison, hostile pile-on contribution"/>
+    <Choice value="3" hint="threat, call for exclusion or violence, coercive sexual harassment, repeat targeting"/>
+  </Choices>
+
+  <Header value="Policy clause cited (required for every positive label; section 2)" size="6"/>
+  <Choices name="clause" toName="text" choice="multiple" showInline="true">
+    <Choice value="H1"/><Choice value="H2"/><Choice value="H3"/><Choice value="H4"/><Choice value="H5"/>
+    <Choice value="R1"/><Choice value="R2"/><Choice value="R3"/><Choice value="R4"/><Choice value="R5"/><Choice value="R6"/>
+    <Choice value="O1"/><Choice value="O2"/><Choice value="O3"/><Choice value="O4"/><Choice value="O5"/>
+    <Choice value="E1"/><Choice value="E2"/><Choice value="E3"/><Choice value="E4"/><Choice value="E5"/><Choice value="E6"/>
+    <Choice value="C1"/><Choice value="C2"/><Choice value="C3"/><Choice value="C4"/><Choice value="C5"/><Choice value="C6"/><Choice value="C7"/><Choice value="C8"/>
+  </Choices>
+
+  <Header value="Confidence for the item as a whole, 1 guess to 5 certain (section 6)" size="6"/>
+  <Rating name="confidence" toName="text" maxRating="5" required="true"/>
+
+  <Choices name="policy_gap" toName="text" choice="multiple">
+    <Choice value="no clause fits"/>
+  </Choices>
+
+  <Header value="Note (required when confidence is 3 or lower, an exception is cited, or you disagree with the policy)" size="6"/>
+  <TextArea name="note" toName="text" rows="2" editable="true" maxSubmissions="1"/>
+</View>

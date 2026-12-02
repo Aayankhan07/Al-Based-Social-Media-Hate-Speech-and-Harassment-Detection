@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-02",
+  "scorer": "hf",
+  "model_version": "hf:twitter-roberta-base-hate-latest",
+  "threshold": 0.5,
+  "suite": "drift_suite.jsonl",
+  "suite_version": "de2fbfc5fb9e",
+  "baseline": "labels/hf_twitter-roberta-base-hate-latest/baseline.json",
+  "baseline_created": false,
+  "previous": null,
+  "flip_reference": "baseline",
+  "unattended": true,
+  "trigger": "scheduler",
+  "host": "Windows 10 / Python 3.12.8",
+  "started_at": "2026-12-02T16:22:33+00:00",
+  "n": 413,
+  "accuracy": 0.7578692493946732,
+  "accuracy_by_kind": {
+    "benign": 0.9904761904761905,
+    "neologism": 0.6952380952380952,
+    "template": 0.6699507389162561
+  },
+  "flip_vs_baseline": 0.0,
+  "flip_vs_previous": null,
+  "alerts": [],
+  "labels_path": "D:\\PROJECT REPOS\\Al-Based Social Media Hate Speech and Harassment Detection\\reports\\drift\\labels\\hf_twitter-roberta-base-hate-latest\\2026-12-02.json",
+  "passed": true,
+  "report": "2026-12-02-hf_twitter-roberta-base-hate-latest.md"
+}

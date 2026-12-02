@@ -142,6 +142,10 @@ class ReasonerOutput(BaseModel):
     policy_clause: str = Field(description="Clause id from policy/policy.md, e.g. 'H2' or 'E1'.")
     rationale: str
     confidence: float = Field(ge=0.0, le=1.0)
+    spans: list[str] = Field(
+        default_factory=list,
+        description="Optional decisive substrings quoted from the post (scored against HateXplain rationales).",
+    )
     provider: str | None = None
     model: str | None = None
     policy_version: str | None = None
@@ -221,6 +225,10 @@ class Appeal(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+DecidedBy = Literal["fast_tier", "policy_reasoner", "reviewer", "appeal_reviewer", "system"]
+AuditSource = Literal["own_initiative", "notice", "appeal"]
+
+
 class AuditRecord(BaseModel):
     audit_id: str
     post_id: str
@@ -235,6 +243,21 @@ class AuditRecord(BaseModel):
     policy_version: str
     reviewer_id: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
+    # Statement-of-reasons fields (DSA Article 17(3)). Defaults keep records
+    # written before Phase 3 loadable; ``hhd.audit_export`` rejects them on export.
+    decided_by: DecidedBy = Field(default="system", description="Which component or role took the decision.")
+    restriction: str = Field(default="none", description="Visibility restriction applied, e.g. 'label:hate-speech'.")
+    restriction_duration: str | None = Field(default=None, description="ISO 8601 duration, or None until reversed.")
+    territorial_scope: str = "global"
+    source: AuditSource = Field(default="own_initiative", description="own_initiative | notice | appeal.")
+    facts: dict = Field(default_factory=dict, description="Facts and circumstances relied on (Art. 17(3)(b)).")
+    automation_detail: dict = Field(default_factory=dict, description="Automated means used (Art. 17(3)(c)).")
+    redress_options: list[str] = Field(default_factory=list, description="Redress routes (Art. 17(3)(f)).")
+    appeal_url: str | None = None
+    timestamps: dict = Field(default_factory=dict)
+    supersedes: str | None = Field(default=None, description="audit_id this record reverses or confirms.")
+    prev_hash: str | None = None
+    record_hash: str | None = None
 
 
 __all__ = [

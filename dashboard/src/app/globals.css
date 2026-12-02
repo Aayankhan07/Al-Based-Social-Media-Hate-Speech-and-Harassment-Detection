@@ -132,6 +132,11 @@ mark {
   color: var(--mark-text);
   border-radius: 2px;
   padding: 0 1px;
+  /* Not colour alone (NFR-11): highlighted spans are also underlined and bold. */
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+  font-weight: 600;
 }
 
 code,

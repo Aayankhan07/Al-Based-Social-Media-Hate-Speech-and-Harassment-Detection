@@ -28,7 +28,7 @@ import torch
 from torch import Tensor
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import LambdaLR
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from transformers import AutoTokenizer, PreTrainedTokenizerBase
 
 from hhd.models.multihead import (
@@ -221,6 +221,58 @@ def evaluate(model: MultiHeadModel, loader: DataLoader, device: str) -> dict[str
 # -------------------------------------------------------------------------- train
 
 
+CLASS_WEIGHT_RANGE = (0.5, 5.0)  # docs/06: inverse frequency clipped to 0.5..5
+
+
+def _clip(x: float) -> float:
+    lo, hi = CLASS_WEIGHT_RANGE
+    return float(min(hi, max(lo, x)))
+
+
+def class_weights_from(frame: pd.DataFrame) -> dict[str, list[float]]:
+    """Per-head class weights from label frequencies in the training frame.
+
+    Softmax heads (``hate3``, ``severity``) get ``N / (K * n_c)``; binary and multi-label
+    heads get a ``pos_weight`` of ``n_neg / n_pos``. Every weight is clipped to 0.5..5.
+    Rows where a head is masked do not count.
+    """
+    out: dict[str, list[float]] = {}
+    hate = [i for i in (_hate3_index(v) for v in frame.get("hate3", pd.Series(dtype=object))) if i is not None]
+    if hate:
+        counts = np.bincount(hate, minlength=len(HATE3_LABELS))
+        out["hate3"] = [_clip(len(hate) / (len(counts) * max(c, 1))) for c in counts]
+    sev = [int(v) for v in frame.get("severity", pd.Series(dtype=float)) if not _is_missing(v)]
+    if sev:
+        counts = np.bincount(np.clip(sev, 0, 3), minlength=4)
+        out["severity"] = [_clip(len(sev) / (4 * max(c, 1))) for c in counts]
+    tox = [float(v) for v in frame.get("toxic", pd.Series(dtype=float)) if not _is_missing(v)]
+    if tox:
+        pos = sum(1 for v in tox if v >= 0.5)
+        out["toxic"] = [_clip((len(tox) - pos) / max(pos, 1))]
+    for head, index in (("harass_type", _HARASS_INDEX), ("target", _TARGET_INDEX)):
+        rows = [_multi_hot(_as_list(v), index, len(index)) for v in frame.get(head, pd.Series(dtype=object))
+                if not _is_missing(v)]  # fmt: skip
+        if rows:
+            arr = np.asarray(rows)
+            pos = arr.sum(0)
+            out[head] = [_clip((len(arr) - p) / max(p, 1)) for p in pos]
+    return out
+
+
+def source_sampling_weights(sources: pd.Series, temperature: float) -> np.ndarray:
+    """Row weights so dataset ``d`` is drawn with probability proportional to ``n_d ** T``.
+
+    ``T = 1`` is proportional sampling, ``T = 0`` is uniform over datasets; the model plan
+    uses 0.5 so Civil Comments does not swamp HateXplain. Augmented rows (``src+eda``)
+    count towards their original dataset.
+    """
+    base = sources.fillna("unknown").astype(str).str.split("+").str[0]
+    counts = base.value_counts()
+    share = counts.astype(float) ** temperature
+    share = share / share.sum()
+    return (base.map(share) / base.map(counts)).to_numpy(dtype=float)
+
+
 def _linear_warmup(optimizer: AdamW, warmup: int, total: int) -> LambdaLR:
     def fn(step: int) -> float:
         if step < warmup:
@@ -260,12 +312,28 @@ def train(
     seed: int = 42,
     use_mlflow: bool = True,
     run_name: str | None = None,
+    temperature: float | None = None,
+    fp16: bool = False,
+    auto_class_weights: bool = False,
 ) -> dict[str, float]:
     torch.manual_seed(seed)
     random.seed(seed)
     np.random.seed(seed)
     collate = Collator(tokenizer, max_length)
-    train_loader = DataLoader(RowDataset(train_df), batch_size=batch_size, shuffle=True, collate_fn=collate)
+    if auto_class_weights:
+        model.class_weights = class_weights_from(train_df)
+        print(f"class weights: {json.dumps(model.class_weights)}")
+    if temperature is not None and "source" in train_df.columns:
+        weights = source_sampling_weights(train_df["source"], temperature)
+        sampler = WeightedRandomSampler(
+            torch.as_tensor(weights, dtype=torch.double),
+            num_samples=len(train_df),
+            replacement=True,
+            generator=torch.Generator().manual_seed(seed),
+        )
+        train_loader = DataLoader(RowDataset(train_df), batch_size=batch_size, sampler=sampler, collate_fn=collate)
+    else:
+        train_loader = DataLoader(RowDataset(train_df), batch_size=batch_size, shuffle=True, collate_fn=collate)
     val_loader = (
         DataLoader(RowDataset(val_df), batch_size=batch_size, shuffle=False, collate_fn=collate)
         if val_df is not None and len(val_df)
@@ -290,11 +358,14 @@ def train(
         mlf.start_run(run_name=run_name)
         mlf.log_params(
             {"epochs": epochs, "lr": lr, "head_lr": head_lr, "batch": batch_size, "max_length": max_length,
-             "total_steps": total_steps, "seed": seed, "rows": len(train_df)}  # fmt: skip
+             "total_steps": total_steps, "seed": seed, "rows": len(train_df),
+             "temperature": temperature, "fp16": fp16, "auto_class_weights": auto_class_weights}  # fmt: skip
         )
 
     model.to(device)
     model.train()
+    use_amp = fp16 and str(device).startswith("cuda")
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     best_f1 = -1.0
     last_metrics: dict[str, float] = {}
     step = 0
@@ -304,12 +375,16 @@ def train(
         for batch in train_loader:
             ids = batch["input_ids"].to(device)
             am = batch["attention_mask"].to(device)
-            out = model(ids, am)
+            with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=use_amp):
+                out = model(ids, am)
+            out = {k: v.float() for k, v in out.items()}  # losses in fp32
             loss = model.compute_loss(out, batch["labels"], batch["masks"], attention_mask=am)
             optimizer.zero_grad(set_to_none=True)
-            loss.backward()
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
+            scaler.step(optimizer)
+            scaler.update()
             scheduler.step()
             step += 1
             if mlf is not None:
@@ -364,6 +439,15 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--no-mlflow", action="store_true")
     ap.add_argument("--smoke", action="store_true", help="tiny random model on 32 synthetic rows, offline")
+    ap.add_argument(
+        "--temperature", type=float, default=0.5,
+        help="dataset sampling temperature (1 = proportional, 0 = uniform; <0 disables, plain shuffle)",
+    )
+    ap.add_argument("--fp16", action=argparse.BooleanOptionalAction, default=True, help="mixed precision on CUDA")
+    ap.add_argument("--class-weights", action=argparse.BooleanOptionalAction, default=True,
+                    help="inverse-frequency class weights clipped to 0.5..5")  # fmt: skip
+    ap.add_argument("--val-max", type=int, default=10_000, help="cap validation rows (0 = all)")
+    ap.add_argument("--max-train-rows", type=int, default=0, help="seeded subsample of train rows (0 = all)")
     return ap
 
 
@@ -389,6 +473,10 @@ def main(argv: list[str] | None = None) -> dict[str, float]:
         else:
             val_df = df.sample(frac=0.1, random_state=args.seed)
             train_df = df.drop(val_df.index)
+        if args.max_train_rows and len(train_df) > args.max_train_rows:
+            train_df = train_df.sample(n=args.max_train_rows, random_state=args.seed)
+        if args.val_max and len(val_df) > args.val_max:
+            val_df = val_df.sample(n=args.val_max, random_state=args.seed)
         max_length = args.max_length
         use_mlflow = not args.no_mlflow
 
@@ -410,6 +498,9 @@ def main(argv: list[str] | None = None) -> dict[str, float]:
         seed=args.seed,
         use_mlflow=use_mlflow,
         run_name=f"{args.model_version}__s{args.seed}",
+        temperature=None if args.smoke or args.temperature < 0 else args.temperature,
+        fp16=args.fp16 and not args.smoke,
+        auto_class_weights=args.class_weights and not args.smoke,
     )
     print(json.dumps(summary, indent=2))
     return summary

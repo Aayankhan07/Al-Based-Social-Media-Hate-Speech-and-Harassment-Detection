@@ -2,6 +2,12 @@
 
 Pure in-memory; time is always injected (`ts` / `now`) so it is deterministic in
 tests. `load_from_rows` rebuilds the store from `flagged_events` rows in storage.
+
+The rules are the primary signal. When ``Settings.harassment_model_enabled`` is set and the
+gradient-boosted model file exists (``hhd.aggregate.model``), ``model_score`` rates the
+flagged replies aimed at a target and ``evaluate`` adds a watch-level ``pile_on`` signal for
+a target the rules do not flag but the model scores at or above its threshold. The model never
+raises an alert, so it never changes a decision (FR-24); a missing model means rules only.
 """
 
 from __future__ import annotations
@@ -12,6 +18,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from hhd.aggregate.features import ThreadEvent, thread_features
+from hhd.aggregate.model import HarassmentModel, load_model
 from hhd.config import Settings
 from hhd.schemas import AggregatorSignal, PostRecord, SignalName
 
@@ -33,11 +41,14 @@ class FlaggedEvent:
 class HarassmentAggregator:
     """Keeps flagged events `(author_id, target_id, post_id, ts)` and derives signals per target."""
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, model: HarassmentModel | None = None):
         self.settings = settings
         self._events: dict[str, FlaggedEvent] = {}  # keyed by post_id (idempotent)
         self._by_target: dict[str, list[FlaggedEvent]] = defaultdict(list)
         self._adds_since_prune = 0
+        if model is None and getattr(settings, "harassment_model_enabled", False):
+            model = load_model(settings.harassment_model_path)
+        self.model = model
 
     @property
     def events(self) -> list[FlaggedEvent]:
@@ -105,7 +116,57 @@ class HarassmentAggregator:
         if pile is not None:
             signals.append(pile)
         signals.extend(self._repeat_targeting(target_id, events, now))
+        if pile is None and self.model is not None:
+            watch = self._model_watch(target_id, events, now)
+            if watch is not None:
+                signals.append(watch)
         return signals
+
+    def target_features(self, target_id: str, now: datetime) -> dict[str, float]:
+        """Thread features over the flagged replies aimed at ``target_id`` in the longest window.
+
+        Per-post scores are not kept with flagged events, so the risk features are missing
+        (NaN) and every event counts as flagged."""
+        now = _as_utc(now)
+        start = now - self._max_window()
+        evs = [e for e in self._by_target.get(target_id, []) if start <= e.ts <= now]
+        return thread_features(
+            [ThreadEvent(post_id=e.post_id, author_id=e.author_id, ts=e.ts.timestamp(), target_id=target_id) for e in evs],
+            pile_on_window_s=self.settings.pile_on_window_hours * 3600.0,
+            repeat_window_s=self.settings.repeat_window_days * 86400.0,
+        )
+
+    def model_score(self, target_id: str, now: datetime) -> float | None:
+        """Model probability that replies to ``target_id`` amount to harassment; None without a model."""
+        if self.model is None or not self._by_target.get(target_id):
+            return None
+        try:
+            return self.model.score_features(self.target_features(target_id, now))
+        except Exception:  # noqa: BLE001 - the model is advisory; rules keep working
+            return None
+
+    def _model_watch(self, target_id: str, events: list[FlaggedEvent], now: datetime) -> AggregatorSignal | None:
+        score = self.model_score(target_id, now)
+        if score is None or self.model is None:
+            return None
+        threshold = self.settings.harassment_model_threshold
+        if score < (self.model.threshold if threshold is None else threshold):
+            return None
+        start = now - timedelta(hours=self.settings.pile_on_window_hours)
+        window = [e for e in events if start <= e.ts <= now]
+        if not window:
+            return None
+        authors = sorted({e.author_id for e in window})
+        return AggregatorSignal(
+            signal=SignalName.pile_on,
+            target_id=target_id,
+            author_ids=authors,
+            post_ids=sorted({e.post_id for e in window}),
+            count=len(authors),
+            window_start=start,
+            window_end=now,
+            level="watch",
+        )
 
     @staticmethod
     def _level(count: int, alert_at: int, watch_at: int) -> str | None:

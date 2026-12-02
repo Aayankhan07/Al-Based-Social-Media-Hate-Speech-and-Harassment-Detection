@@ -213,8 +213,9 @@ def test_decide_discord_sev2_warn(category: str) -> None:
 
 
 @pytest.mark.parametrize("category", ["hate", "harassment"])
-def test_decide_discord_sev3_timeout_or_delete(category: str) -> None:
-    assert decide(category, 3, "discord", "auto_label", False) == "timeout"
+def test_decide_discord_sev3_flag_unless_strict(category: str) -> None:
+    # FR-27: below the strict threshold Discord only flags (warn = mod-log message)
+    assert decide(category, 3, "discord", "auto_label", False) == "warn"
     assert decide(category, 3, "discord", "auto_label", True) == "delete"
 
 
@@ -389,10 +390,10 @@ def test_allowlist_matches_whole_words_only(parts: dict[str, Any]) -> None:
 def test_discord_strict_delete_and_timeout(parts: dict[str, Any]) -> None:
     p = build(parts)
     res = p.process(make_post("[threat] now", platform="discord", uri="1/2"))
-    # FakeScorer threat risk 0.96 < strict 0.97 -> timeout
+    # FakeScorer threat risk 0.96 < strict 0.97 -> flag only (warn)
     assert res.system_decision.severity == 3
     assert res.system_decision.policy_clause == "R2"
-    assert res.system_decision.action == "timeout"
+    assert res.system_decision.action == "warn"
     assert res.needs_review is True
     p.threshold_strict = 0.95
     res2 = p.process(make_post("[threat] now", platform="discord", uri="1/3", post_id="p3"))
@@ -487,7 +488,7 @@ def test_per_target_strict_threshold_is_used(settings: Settings) -> None:
         aggregator=FakeAggregator(), repo=InMemoryRepo(), normaliser=identity_normaliser, audit_factory=fake_audit,
     )
     plain = p.process(make_post("[threat] now", platform="discord", uri="1/2"))
-    assert plain.system_decision.action == "timeout"
+    assert plain.system_decision.action == "warn"
     targeted = p.process(make_post("[threat] [group:religion] now", platform="discord", uri="1/3", post_id="p2"))
     assert targeted.system_decision.action == "delete"
 
@@ -527,10 +528,12 @@ def test_labeler_client_posts_label_and_negate() -> None:
     client.apply(_result("warn"))
     client.apply(_result("none"))
     client.apply(_result("warn", platform="discord", uri="1/2"))
-    client.negate("at://did:plc:x/app.bsky.feed.post/1", "warn")
+    client.apply(_result("hide"))  # already labelled: no second emission
+    client.negate("at://did:plc:x/app.bsky.feed.post/1", "hate-speech")
     assert len(seen) == 2
     assert seen[0]["path"] == "/label" and seen[0]["auth"] == "Bearer tok"
-    assert b'"label":"warn"' in seen[0]["body"] and b'"cid":"cid1"' in seen[0]["body"]
+    # label values are the policy categories; warn/hide are user display settings
+    assert b'"label":"hate-speech"' in seen[0]["body"] and b'"cid":"cid1"' in seen[0]["body"]
     assert b'"negate":true' in seen[1]["body"]
 
 
@@ -570,10 +573,14 @@ class FakeChannel:
     def __init__(self, message: FakeMessage) -> None:
         self.message = message
         self.fetched: list[int] = []
+        self.sent: list[str] = []
 
     async def fetch_message(self, message_id: int) -> FakeMessage:
         self.fetched.append(message_id)
         return self.message
+
+    async def send(self, content: str) -> None:
+        self.sent.append(content)
 
 
 class FakeBot:
@@ -599,17 +606,41 @@ def test_parse_discord_uri() -> None:
         parse_discord_uri("nope")
 
 
-def test_discord_sink_timeout_delete_warn() -> None:
+def test_discord_sink_flags_always_and_enforces_only_strict() -> None:
     msg = FakeMessage()
     channel = FakeChannel(msg)
-    sink = DiscordSink(FakeBot(channel))
-    asyncio.run(sink.apply_async(_discord_result("timeout")))
-    assert msg.author.timeouts[0][0] == TIMEOUT_DURATION == timedelta(hours=1)
+    sink = DiscordSink(FakeBot(channel), mod_log_channel_id=999)
+    asyncio.run(sink.apply_async(_discord_result("warn")))
+    # below strict: a mod-log flag only, nothing visible to the author
+    assert channel.sent and "H1" in channel.sent[0]
+    assert msg.replies == [] and msg.deleted is False and msg.author.timeouts == []
     asyncio.run(sink.apply_async(_discord_result("delete")))
     assert msg.deleted is True
-    asyncio.run(sink.apply_async(_discord_result("warn")))
-    assert msg.replies and "H1" in msg.replies[0]
-    assert channel.fetched == [200, 200, 200]
+    assert sink.performed == [("flag", "100/200"), ("flag", "100/200"), ("delete", "100/200")]
+
+
+def test_discord_sink_strict_action_timeout_and_legacy_timeout() -> None:
+    msg = FakeMessage()
+    sink = DiscordSink(FakeBot(FakeChannel(msg)), strict_action="timeout")
+    asyncio.run(sink.apply_async(_discord_result("delete")))
+    assert msg.deleted is False
+    assert msg.author.timeouts[0][0] == TIMEOUT_DURATION == timedelta(hours=1)
+    with pytest.raises(ValueError):
+        DiscordSink(FakeBot(FakeChannel(msg)), strict_action="ban")
+
+
+def test_discord_sink_dry_run_touches_nothing() -> None:
+    msg = FakeMessage()
+    channel = FakeChannel(msg)
+    sink = DiscordSink(FakeBot(channel), dry_run=True, mod_log_channel_id=999)
+    asyncio.run(sink.apply_async(_discord_result("delete")))
+    assert msg.deleted is False and channel.sent == [] and channel.fetched == []
+    assert sink.performed == [("dry-run:flag", "100/200"), ("dry-run:delete", "100/200")]
+
+
+def test_discord_sink_from_settings_defaults_to_dry_run() -> None:
+    sink = DiscordSink.from_settings(FakeBot(FakeChannel(FakeMessage())), Settings(_env_file=None))
+    assert sink.dry_run is True and sink.strict_action == "delete"
 
 
 def test_discord_sink_sync_apply_and_skips() -> None:
@@ -621,4 +652,4 @@ def test_discord_sink_sync_apply_and_skips() -> None:
     sink2 = DiscordSink(FakeBot(FakeChannel(msg2)))
     sink2.apply(_discord_result("none"))
     sink2.apply(_result("warn"))  # bluesky result ignored
-    assert msg2.replies == [] and msg2.deleted is False
+    assert msg2.replies == [] and msg2.deleted is False and sink2.performed == []

@@ -68,10 +68,31 @@ def subsample(df: pd.DataFrame, max_rows: int | None, seed: int = 0) -> pd.DataF
     return df.sample(n=max_rows, random_state=seed).reset_index(drop=True)
 
 
-def _load_hf(hf_id: str, name: str, config: str | None = None, split: str | None = None, **kwargs: Any) -> Any:
-    """``datasets.load_dataset`` with the project cache; falls back to the parquet
-    conversion branch for script-based datasets that newer ``datasets`` refuse to run."""
-    from datasets import load_dataset
+def local_split_path(name: str, split: str | None) -> Path | None:
+    """``data/raw/<name>/<split>.parquet`` as written by scripts/download_datasets.py, if present."""
+    if not split:
+        return None
+    path = RAW_DIR / name / f"{split}.parquet"
+    return path if path.exists() else None
+
+
+def _load_hf(
+    hf_id: str,
+    name: str,
+    config: str | None = None,
+    split: str | None = None,
+    local_name: str | None = None,
+    **kwargs: Any,
+) -> Any:
+    """Load one split. Reads the parquet saved by ``scripts/download_datasets.py``
+    (``data/raw/<local_name or name>/<split>.parquet``) when it exists, so evaluation runs
+    offline and matches the manifest checksums. Otherwise ``datasets.load_dataset`` with the
+    project cache, falling back to the parquet conversion branch for script-based datasets."""
+    from datasets import Dataset, load_dataset
+
+    local = local_split_path(local_name or name, split)
+    if local is not None:
+        return Dataset.from_parquet(str(local))
 
     common: dict[str, Any] = {"cache_dir": str(cache_dir(name)), **kwargs}
     args = (hf_id, config) if config else (hf_id,)
@@ -177,7 +198,7 @@ def load_hatecheck(max_rows: int | None = None, split: str = "test") -> pd.DataF
 
 
 def load_olid(max_rows: int | None = None, split: str = "test") -> pd.DataFrame:
-    ds = _load_hf("cardiffnlp/tweet_eval", "tweet_eval_offensive", config="offensive", split=split)
+    ds = _load_hf("cardiffnlp/tweet_eval", "tweet_eval_offensive", config="offensive", split=split, local_name="olid")
     df = ds.to_pandas()
     df["label"] = df["label"].astype(int)
     return subsample(df, max_rows)
@@ -204,12 +225,37 @@ def civil_identity_frame(df: pd.DataFrame, threshold: float = 0.5) -> pd.DataFra
     return out.reset_index(drop=True)
 
 
+JIGSAW_BIAS_DIR = RAW_DIR / "jigsaw_bias"
+
+
+def _read_local_jigsaw(folder: Path) -> pd.DataFrame | None:
+    """Kaggle jigsaw-unintended-bias files already on disk (parquet from download_datasets.py,
+    or the original ``test_private_expanded.csv[.gz]``)."""
+    if not folder.is_dir():
+        return None
+    parquet = sorted(folder.glob("*.parquet"))
+    if parquet:
+        return pd.concat([pd.read_parquet(p) for p in parquet], ignore_index=True)
+    csvs = sorted(folder.glob("test_private_expanded.csv*")) or sorted(folder.glob("*.csv*"))
+    if csvs:
+        return pd.read_csv(csvs[0])
+    return None
+
+
 def load_civil_comments_identity(
     max_rows: int | None = None,
     split: str = "test",
     hf_id: str = "google/civil_comments",
     data_dir: str | None = None,
 ) -> pd.DataFrame:
+    """Gate 3 frame. Prefers local Kaggle files with identity columns (``data_dir`` or
+    ``data/raw/jigsaw_bias``); the HF ``google/civil_comments`` default config has none."""
+    local = _read_local_jigsaw(Path(data_dir) if data_dir else JIGSAW_BIAS_DIR)
+    if local is not None:
+        df = local.rename(columns={"comment_text": "text"})
+        if "toxicity" not in df.columns and "target" in df.columns:
+            df = df.rename(columns={"target": "toxicity"})
+        return subsample(civil_identity_frame(df), max_rows)
     if data_dir:
         ds = _load_hf("google/jigsaw_unintended_bias", "jigsaw_unintended_bias", split=split, data_dir=data_dir)
     else:
@@ -235,25 +281,56 @@ def load_own_corpus(path: str | Path, max_rows: int | None = None) -> pd.DataFra
     return subsample(df, max_rows)
 
 
-def load_cga_cmv(max_rows: int | None = None) -> pd.DataFrame:
-    """Conversations Gone Awry (CMV) at thread level: ``label`` = thread had a removed comment."""
-    try:
-        from convokit import Corpus, download  # type: ignore[import-not-found]
-    except ImportError as exc:
-        raise RuntimeError("ConvoKit is not installed; `pip install convokit` to load CGA-CMV") from exc
-    corpus = Corpus(filename=download("conversations-gone-awry-cmv-corpus", data_dir=str(cache_dir("cga_cmv"))))
-    rows: list[dict[str, Any]] = []
-    for convo in corpus.iter_conversations():
-        utts = list(convo.iter_utterances())
-        rows.append(
-            {
-                "conversation_id": convo.id,
-                "text": "\n".join(u.text for u in utts if u.text),
-                "n_comments": len(utts),
-                "label": int(bool(convo.meta.get("has_removed_comment", False))),
-            }
+CGA_CMV_DIR = RAW_DIR / "cga_cmv"
+CGA_SPLITS: tuple[str, ...] = ("train", "val", "test")
+
+
+def cga_frame(utts: pd.DataFrame) -> pd.DataFrame:
+    """Normalise ConvoKit CGA-CMV utterance rows (see scripts/download_datasets.py).
+
+    Adds ``label`` (1 if the conversation had a comment removed by moderators), ``position``
+    (0-based order within the conversation by timestamp) and ``is_last`` (the final comment,
+    which in a derailed conversation is the removed attack). Sorted by conversation, position.
+    """
+    df = utts.copy()
+    df["label"] = df["has_removed_comment"].astype(bool).astype(int)
+    df["text"] = df["text"].fillna("").astype(str)
+    df = df.sort_values(["conversation_id", "timestamp", "utterance_id"], kind="mergesort").reset_index(drop=True)
+    df["position"] = df.groupby("conversation_id").cumcount()
+    size = df.groupby("conversation_id")["utterance_id"].transform("size")
+    df["is_last"] = df["position"] == size - 1
+    return df
+
+
+def sample_conversations(df: pd.DataFrame, max_conversations: int | None, seed: int = 0) -> pd.DataFrame:
+    """Keep at most ``max_conversations`` conversations, stratified by split and label."""
+    convs = df.drop_duplicates("conversation_id")[["conversation_id", "split", "label"]]
+    if max_conversations is None or len(convs) <= max_conversations:
+        return df.reset_index(drop=True)
+    frac = max_conversations / len(convs)
+    keep = convs.groupby(["split", "label"]).sample(frac=frac, random_state=seed)["conversation_id"]
+    return df[df["conversation_id"].isin(set(keep))].reset_index(drop=True)
+
+
+def load_cga_cmv(
+    max_rows: int | None = None,
+    splits: tuple[str, ...] = CGA_SPLITS,
+    data_dir: str | Path | None = None,
+    seed: int = 0,
+) -> pd.DataFrame:
+    """ConvoKit Conversations Gone Awry (CMV), one row per utterance with the corpus's own split.
+
+    Reads ``data/raw/cga_cmv/<split>.parquet`` written by
+    ``python scripts/download_datasets.py --datasets cga_cmv`` (no ConvoKit needed).
+    ``max_rows`` caps the number of conversations, not utterances.
+    """
+    folder = Path(data_dir) if data_dir else CGA_CMV_DIR
+    parts = [pd.read_parquet(folder / f"{s}.parquet") for s in splits if (folder / f"{s}.parquet").exists()]
+    if not parts:
+        raise FileNotFoundError(
+            f"CGA-CMV not found under {folder}; run `python scripts/download_datasets.py --datasets cga_cmv`"
         )
-    return subsample(pd.DataFrame(rows), max_rows)
+    return sample_conversations(cga_frame(pd.concat(parts, ignore_index=True)), max_rows, seed=seed)
 
 
 LOADERS: dict[str, Callable[..., pd.DataFrame]] = {
@@ -269,6 +346,8 @@ __all__ = [
     "IDENTITY_COLUMNS",
     "LOADERS",
     "RAW_DIR",
+    "CGA_CMV_DIR",
+    "cga_frame",
     "civil_identity_frame",
     "davidson_frame",
     "hatecheck_frame",
@@ -281,5 +360,6 @@ __all__ = [
     "load_olid",
     "load_own_corpus",
     "majority_label",
+    "sample_conversations",
     "subsample",
 ]

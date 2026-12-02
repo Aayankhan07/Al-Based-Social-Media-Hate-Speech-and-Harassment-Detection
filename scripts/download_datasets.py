@@ -32,6 +32,16 @@ DYNAHATE_URL = (
     "https://raw.githubusercontent.com/bvidgen/Dynamically-Generated-Hate-Speech-Dataset/"
     "main/Dynamically%20Generated%20Hate%20Dataset%20v0.2.3.csv"
 )
+# Kaggle "Jigsaw Unintended Bias in Toxicity Classification" private test set with identity columns.
+JIGSAW_BIAS_URL = (
+    "https://huggingface.co/datasets/shuttie/jigsaw-unintended-bias/resolve/main/data/test_private_expanded.csv.gz"
+)
+# The zip that `convokit.download("conversations-gone-awry-cmv-corpus")` fetches; parsed here
+# directly so the heavy ConvoKit dependency is not needed.
+CGA_CMV_URL = (
+    "https://zissou.infosci.cornell.edu/convokit/datasets/conversations-gone-awry-cmv-corpus/"
+    "conversations-gone-awry-cmv-corpus.zip"
+)
 
 
 @dataclass(frozen=True)
@@ -40,7 +50,7 @@ class DatasetSpec:
     hf_id: str
     licence: str
     config: str | None = None
-    kind: str = "hf"  # hf | csv_url | gated | survey
+    kind: str = "hf"  # hf | csv_url | gated | survey | convokit_zip
     data_files: str | None = None
     note: str = ""
     instructions: str = ""
@@ -77,6 +87,18 @@ CATALOGUE: dict[str, DatasetSpec] = {
         hf_id="google/civil_comments",
         licence="CC0",
         note="identity columns feed Gate 3 only",
+    ),
+    "jigsaw_bias": DatasetSpec(
+        name="jigsaw_bias",
+        hf_id="csv",
+        kind="csv_url",
+        data_files=JIGSAW_BIAS_URL,
+        licence="CC0 (Civil Comments); Kaggle competition files",
+        note=(
+            "Kaggle jigsaw-unintended-bias test_private_expanded (97k rows, toxicity + the 24 identity "
+            "columns) via the shuttie/jigsaw-unintended-bias mirror; Gate 3 fairness test only, never trained on. "
+            "Stored as train.parquet because CSV downloads have one split."
+        ),
     ),
     "measuring_hate_speech": DatasetSpec(
         name="measuring_hate_speech",
@@ -121,6 +143,19 @@ CATALOGUE: dict[str, DatasetSpec] = {
         hf_id="allenai/social_bias_frames",
         licence="CC BY 4.0",
         note="dataset viewer disabled; fetched with `datasets`",
+    ),
+    "cga_cmv": DatasetSpec(
+        name="cga_cmv",
+        hf_id="convokit",
+        kind="convokit_zip",
+        data_files=CGA_CMV_URL,
+        licence="ConvoKit corpus terms (Reddit content; research use); see convokit.cornell.edu",
+        note=(
+            "ConvoKit conversations-gone-awry-cmv-corpus: 6,842 paired conversations, label = a comment was "
+            "removed by r/changemyview moderators under Rule 2. One utterance per row with the corpus's own "
+            "train/val/test split; the dependency parses are dropped. Gate 5 only (harassment aggregator), "
+            "never used to train the fast tier."
+        ),
     ),
 }
 
@@ -184,7 +219,7 @@ def make_entry(spec: DatasetSpec, out_dir: Path, rows_per_split: dict[str, int])
     files = {p.name: sha256_file(p) for p in sorted(out_dir.glob("*.parquet"))}
     return {
         "name": spec.name,
-        "hf_id": spec.hf_id if spec.kind != "csv_url" else spec.data_files,
+        "hf_id": spec.data_files if spec.kind in ("csv_url", "convokit_zip") else spec.hf_id,
         "config": spec.config,
         "rows": int(sum(rows_per_split.values())),
         "rows_per_split": rows_per_split,
@@ -204,6 +239,9 @@ def describe(spec: DatasetSpec, out_dir: Path, max_rows: int | None) -> str:
         return f"{spec.name}: manual survey download; would register files found under {out_dir}"
     if spec.kind == "csv_url":
         return f"{spec.name}: CSV from {spec.data_files} -> {out_dir}{cap}"
+    if spec.kind == "convokit_zip":
+        cap = f" (first {max_rows} conversations)" if max_rows else ""
+        return f"{spec.name}: ConvoKit zip {spec.data_files} -> {out_dir}{cap}"
     cfg = f" config={spec.config!r}" if spec.config else ""
     return f"{spec.name}: load_dataset({spec.hf_id!r}{cfg}) -> {out_dir}{cap}"
 
@@ -272,9 +310,108 @@ def _register_survey_files(spec: DatasetSpec, out_dir: Path, max_rows: int | Non
     return rows
 
 
+CONVOKIT_UTTERANCE_COLUMNS = (
+    "utterance_id",
+    "conversation_id",
+    "speaker",
+    "reply_to",
+    "timestamp",
+    "text",
+    "score",
+    "top_level_comment",
+    "pair_id",
+    "has_removed_comment",
+    "split",
+)
+
+
+def parse_convokit_zip(zip_path: Path, max_conversations: int | None = None) -> dict[str, list[dict]]:
+    """Read a ConvoKit corpus zip (``conversations.json`` + ``utterances.jsonl``) without ConvoKit.
+
+    Returns ``{split: [utterance rows]}`` with the columns in ``CONVOKIT_UTTERANCE_COLUMNS``.
+    Conversation metadata (``pair_id``, ``has_removed_comment``, ``split``) is copied onto every
+    utterance; the per-utterance dependency parses are dropped. The archive is only read, never
+    extracted, so nothing in it can be executed.
+    """
+    import zipfile
+
+    with zipfile.ZipFile(zip_path) as zf:
+        names = [n for n in zf.namelist() if not n.startswith("__MACOSX/")]
+        conv_name = next(n for n in names if n.endswith("conversations.json"))
+        utt_name = next(n for n in names if n.endswith("utterances.jsonl"))
+        conversations = json.loads(zf.read(conv_name))
+        keep = sorted(conversations)
+        if max_conversations:
+            keep = keep[:max_conversations]
+        meta = {cid: conversations[cid].get("meta", {}) for cid in keep}
+        out: dict[str, list[dict]] = {}
+        with zf.open(utt_name) as fh:
+            for raw in fh:
+                if not raw.strip():
+                    continue
+                utt = json.loads(raw)
+                cid = utt.get("conversation_id")
+                if cid not in meta:
+                    continue
+                m = meta[cid]
+                umeta = utt.get("meta") or {}
+                split = str(m.get("split") or "train")
+                score = umeta.get("score")
+                out.setdefault(split, []).append(
+                    {
+                        "utterance_id": str(utt["id"]),
+                        "conversation_id": str(cid),
+                        "speaker": str(utt.get("speaker") or ""),
+                        "reply_to": None if utt.get("reply-to") is None else str(utt["reply-to"]),
+                        "timestamp": int(utt.get("timestamp") or 0),
+                        "text": str(utt.get("text") or ""),
+                        "score": None if score is None else int(score),
+                        "top_level_comment": umeta.get("top_level_comment"),
+                        "pair_id": m.get("pair_id"),
+                        "has_removed_comment": bool(m.get("has_removed_comment", False)),
+                        "split": split,
+                    }
+                )
+    return out
+
+
+def _download_convokit(spec: DatasetSpec, out_dir: Path, max_rows: int | None) -> dict[str, int]:
+    """Fetch the ConvoKit zip (reusing ``out_dir/<name>.zip`` if present), write one parquet per split."""
+    import urllib.request
+
+    import pandas as pd
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = out_dir / f"{spec.name}.zip"
+    if not zip_path.exists():
+        tmp = zip_path.with_suffix(".part")
+        with urllib.request.urlopen(spec.data_files, timeout=120) as resp, tmp.open("wb") as fh:  # noqa: S310
+            while chunk := resp.read(1 << 20):
+                fh.write(chunk)
+        tmp.replace(zip_path)
+    by_split = parse_convokit_zip(zip_path, max_conversations=max_rows)
+    for old in out_dir.glob("*.parquet"):
+        old.unlink()
+    rows: dict[str, int] = {}
+    for split, records in sorted(by_split.items()):
+        frame = pd.DataFrame(records, columns=list(CONVOKIT_UTTERANCE_COLUMNS))
+        frame.to_parquet(out_dir / f"{split}.parquet", index=False)
+        rows[split] = len(frame)
+    return rows
+
+
 def download_one(spec: DatasetSpec, out_root: Path, max_rows: int | None, manifest: dict) -> str:
     """Download one dataset. Returns ``"ok"``, ``"skipped"`` or ``"failed"``."""
     out_dir = out_root / spec.name
+    if spec.kind == "convokit_zip":
+        try:
+            rows = _download_convokit(spec, out_dir, max_rows)
+        except Exception as err:  # noqa: BLE001 - report and continue with the other datasets
+            print(f"[fail] {spec.name}: {type(err).__name__}: {err}")
+            return "failed"
+        upsert_entry(manifest, make_entry(spec, out_dir, rows))
+        print(f"[ok]   {spec.name}: {sum(rows.values())} utterances -> {out_dir}")
+        return "ok"
     if spec.kind == "survey":
         rows = _register_survey_files(spec, out_dir, max_rows)
         if rows is None:

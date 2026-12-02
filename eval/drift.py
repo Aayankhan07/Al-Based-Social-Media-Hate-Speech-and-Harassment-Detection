@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -64,13 +64,16 @@ class DriftResult:
     alerts: list[str] = field(default_factory=list)
     model_version: str = "unknown"
     labels_path: str | None = None
+    # Per-item scores and predictions of this run (not serialised; used by eval.drift_weekly).
+    frame: pd.DataFrame | None = field(default=None, repr=False, compare=False)
 
     @property
     def passed(self) -> bool:
         return not self.alerts
 
     def as_dict(self) -> dict[str, Any]:
-        d = asdict(self)
+        d = asdict(replace(self, frame=None))
+        d.pop("frame", None)
         d["passed"] = self.passed
         return d
 
@@ -221,6 +224,7 @@ def run(
         alerts=alerts,
         model_version=model_version,
         labels_path=labels_path,
+        frame=df,
     )
 
 

@@ -10,12 +10,15 @@ Policy table (section 10) and how it maps onto ``ActionName``:
 |---------------------|-----|--------------------------------------|-------------------------------------------|
 | none / offensive    | any | none                                 | none                                      |
 | hate / harassment   | 0-1 | none (queue until reviewer confirms) | none (queue)                              |
-| hate / harassment   | 2   | warn label                           | warn (message to user; policy ``flag``)   |
-| hate / harassment   | 3   | warn now; hide only when strict      | delete when strict, else timeout          |
+| hate / harassment   | 2   | warn label                           | warn (= ``flag``: mod-log message only)   |
+| hate / harassment   | 3   | warn now; hide only when strict      | delete when strict, else warn (``flag``)  |
 
-Discord ``timeout``/``delete`` only fire above the strict threshold in the
-policy; the plan assigns ``timeout`` to severity 3 below strict and ``delete``
-above it. Both are queued for review. Nothing is ever deleted on Bluesky.
+On Discord ``warn`` means the policy's ``flag``: a message in the mod-log
+channel and nothing visible to the author. Enforcement happens only above the
+strict threshold (policy P2, FR-27): ``decide`` returns ``delete`` there and the
+Discord sink applies the server's configured strict action (``delete`` or
+``timeout``, ``HHD_DISCORD_STRICT_ACTION``). Every severity 3 item is queued for
+review. Nothing is ever deleted on Bluesky.
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ def decide(
     if platform == "discord":
         if severity == 2:
             return "warn"
-        return "delete" if strict_threshold_met else "timeout"
+        return "delete" if strict_threshold_met else "warn"
     # bluesky and dataset
     if severity == 2:
         return "warn"
@@ -68,6 +71,8 @@ def needs_review(
     if has_signals:
         return True
     if category in VIOLATING:
+        if severity >= 3:  # policy section 10: high priority, reviewed within 24 hours
+            return True
         if severity <= 1:
             return True
         if confidence < SEV2_QUEUE_CONFIDENCE:

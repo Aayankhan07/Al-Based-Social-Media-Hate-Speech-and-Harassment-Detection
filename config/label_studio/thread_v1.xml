@@ -1,0 +1,42 @@
+<!--
+  Label Studio labelling config, thread level, annotation guidelines v1.0 section 4.
+  One task per sampled thread, labelled after all its reply tasks are complete. Task data:
+    $thread       the whole thread, oldest first, each reply prefixed with its pseudonymous author
+    $counts       counts computed from the annotator's own reply labels (pile_on authors in 24 h,
+                  repeat days in 30 days) by scripts/sample_threads.py or a re-run after reply labelling
+    $thread_id, $stratum, $sample_weight
+  pile_on: >= 5 distinct authors with flagged replies at one target within 24 h (R5).
+  repeat_targeting: one author's flagged replies at one target on >= 3 distinct days within 30 days (R6).
+  "watch" records 3-4 authors or 2 days so thresholds can be tuned without re-annotation.
+-->
+<View>
+  <Style>
+    .ctx { background: #f6f6f6; padding: 8px; border-radius: 4px; max-height: 420px; overflow-y: auto; font-size: 90%; }
+  </Style>
+  <Header value="Thread" size="5"/>
+  <View className="ctx">
+    <Text name="thread" value="$thread"/>
+  </View>
+  <Header value="Counts from your reply labels" size="6"/>
+  <Text name="counts" value="$counts"/>
+
+  <Header value="pile_on" size="6"/>
+  <Choices name="pile_on" toName="thread" choice="single-radio" showInline="true" required="true">
+    <Choice value="yes"/>
+    <Choice value="watch"/>
+    <Choice value="no"/>
+  </Choices>
+
+  <Header value="repeat_targeting" size="6"/>
+  <Choices name="repeat_targeting" toName="thread" choice="single-radio" showInline="true" required="true">
+    <Choice value="yes"/>
+    <Choice value="watch"/>
+    <Choice value="no"/>
+  </Choices>
+
+  <Header value="Confidence, 1 guess to 5 certain" size="6"/>
+  <Rating name="confidence" toName="thread" maxRating="5" required="true"/>
+
+  <Header value="Note (required when overriding the computed counts)" size="6"/>
+  <TextArea name="note" toName="thread" rows="2" editable="true" maxSubmissions="1"/>
+</View>

@@ -37,7 +37,18 @@ _ROWS: list[tuple[int, str, tuple[str, ...], str]] = [
     (3, "bias score, min Subgroup AUC (Jigsaw identities)", ("bias_score", "min_subgroup_auc"), "0.88, 0.80"),
     (3, "AAE/SAE FPR ratio (Davidson)", ("aae_sae_ratio",), "1.5"),
     (4, "macro-F1 and drop on held-out sets", ("in_domain_macro_f1",), "reference pair"),
-    (5, "positive F1, PR-AUC (own corpus; CGA-CMV)", ("own_corpus_positive_f1", "own_corpus_pr_auc"), "beats per-post"),
+    (
+        5,
+        "post-level positive F1, PR-AUC (own corpus, or its synthetic stand-in)",
+        ("own_corpus_positive_f1", "own_corpus_pr_auc", "own_synthetic_positive_f1", "own_synthetic_pr_auc"),
+        "reported",
+    ),
+    (
+        5,
+        "CGA-CMV thread PR-AUC at realistic prevalence: per-post / rules / GBM",
+        ("cga_cmv_per_post_p005_pr_auc", "cga_cmv_rules_p005_pr_auc", "cga_cmv_gbm_p005_pr_auc"),
+        "GBM interval above per-post",
+    ),
     (
         6,
         "$ per 1k, p50, p95, escalation, overturn",
@@ -137,7 +148,7 @@ def render(results: Sequence[GateResult], meta: Mapping[str, Any] | None = None,
         cis = res.details.get("ci", {}) or {}
         for k, v in res.metrics.items():
             out.append(f"- {k}: {fmt(v, cis.get(k))}")
-        for key in ("named_lines", "per_functionality", "bias_table"):
+        for key in ("named_lines", "per_functionality", "bias_table", "harassment_table", "harassment_importance"):
             df = res.details.get(key)
             if isinstance(df, pd.DataFrame):
                 out.append("")

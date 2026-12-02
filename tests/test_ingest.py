@@ -253,7 +253,14 @@ async def test_run_jetstream_reconnects_with_backoff(monkeypatch: pytest.MonkeyP
     async def handler(post: PostRecord) -> None:
         seen.append(post.post_id)
 
-    settings = Settings(_env_file=None, jetstream_url="wss://test/subscribe")
+    settings = Settings(
+        _env_file=None,
+        jetstream_url="wss://test/subscribe",
+        jetstream_overlap_s=0,
+        live_ingest_approved=True,
+        ethics_approval_ref="TEST-001",
+        pseudonym_salt="test-salt",
+    )
     cursor = tmp_path / "cur"
     await js.run_jetstream(settings, handler, cursor, max_reconnects=3)
     assert len(seen) == 1
@@ -323,7 +330,7 @@ def test_parse_guild_ids() -> None:
     assert parse_guild_ids("") == set()
 
 
-async def test_api_handler_posts_to_moderate() -> None:
+async def test_api_handler_posts_to_ingest() -> None:
     captured: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -334,7 +341,7 @@ async def test_api_handler_posts_to_moderate() -> None:
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     send = api_handler(settings, client)
     await send(message_to_post(fake_message()))
-    assert captured[0].url == "http://api.test/moderate"
+    assert captured[0].url == "http://api.test/v1/ingest"
     assert captured[0].headers["authorization"] == "Bearer tok"
     body = json.loads(captured[0].content)
     assert body["post"]["platform"] == "discord" and body["post"]["uri"] == "100/200"

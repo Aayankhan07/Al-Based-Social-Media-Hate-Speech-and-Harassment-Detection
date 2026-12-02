@@ -11,3 +11,19 @@ gpt-5-nano:
 gpt-oss-safeguard-20b-groq:
   input: 0.17
   output: 0.36
+# Groq rows keyed "<provider>/<model id>" so the reasoner eval can look them up from the
+# provider and model it ran. Source: console.groq.com/docs/model/openai/gpt-oss-safeguard-20b
+# and console.groq.com/docs/model/openai/gpt-oss-20b (checked 2026-12-02); the safeguard
+# price matches docs/06-model-plan.md. cached_input is the prompt-cache hit price.
+groq/openai/gpt-oss-safeguard-20b:
+  input: 0.17
+  output: 0.36
+  cached_input: 0.09
+groq/openai/gpt-oss-20b:
+  input: 0.17
+  output: 0.36
+  cached_input: 0.09
+# The offline stub costs nothing.
+stub/stub:
+  input: 0.0
+  output: 0.0

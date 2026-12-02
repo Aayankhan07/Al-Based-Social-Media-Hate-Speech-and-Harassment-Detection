@@ -1,6 +1,6 @@
 # Moderation policy v1.0
 
-**Status:** Draft v0.1 · **Last updated:** 2026-12-01 · **Owner:** TBD
+**Status:** Released v1.0 (Phase 0) · **Last updated:** 2026-12-02 · **Owner:** TBD
 
 ## Purpose
 

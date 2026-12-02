@@ -8,9 +8,15 @@ import type {
   Appeal,
   AppealStatus,
   AuditRecord,
+  AuditValidation,
   ModerationResult,
   Page,
   PolicyInfo,
+  QueueItem,
+  QueueOrder,
+  ReviewerSession,
+  SignalName,
+  ThreadView,
   ReviewDecision,
   Stats,
   StrengthLevel,
@@ -66,8 +72,36 @@ function toPage<T>(raw: unknown): Page<T> {
   return { items, total: obj.total ?? obj.count ?? items.length };
 }
 
-export async function getQueue(limit = 50, offset = 0, minSeverity?: number): Promise<Page<ModerationResult>> {
-  return toPage<ModerationResult>(await request<unknown>(`/queue${qs({ limit, offset, min_severity: minSeverity })}`));
+export async function getQueue(
+  limit = 50,
+  offset = 0,
+  minSeverity?: number,
+  order: QueueOrder = "interleaved",
+  signal?: SignalName,
+): Promise<Page<QueueItem>> {
+  const path = `/queue${qs({ limit, offset, min_severity: minSeverity, order, signal })}`;
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+  } catch (err) {
+    throw new ApiError(0, `cannot reach ${API_URL} (${(err as Error).message})`, path);
+  }
+  if (!res.ok) throw new ApiError(res.status, await res.text(), path);
+  const page = toPage<QueueItem>(await res.json());
+  const total = Number(res.headers.get("x-total-count"));
+  return Number.isFinite(total) && res.headers.has("x-total-count") ? { ...page, total } : page;
+}
+
+export function getThread(postId: string): Promise<ThreadView> {
+  return request<ThreadView>(`/results/${encodeURIComponent(postId)}/thread`);
+}
+
+export function getSession(reviewerId: string): Promise<ReviewerSession> {
+  return request<ReviewerSession>(`/reviewers/${encodeURIComponent(reviewerId)}/session`);
+}
+
+export function startSession(reviewerId: string): Promise<ReviewerSession> {
+  return request<ReviewerSession>(`/reviewers/${encodeURIComponent(reviewerId)}/session`, { method: "POST" });
 }
 
 export function getResult(postId: string): Promise<ModerationResult> {
@@ -91,6 +125,15 @@ export function resolveAppeal(postId: string, status: Exclude<AppealStatus, "ope
 
 export async function getAudit(limit = 50, offset = 0): Promise<Page<AuditRecord>> {
   return toPage<AuditRecord>(await request<unknown>(`/audit${qs({ limit, offset })}`));
+}
+
+/** Same-origin download URL for the Article 17 export (the proxy adds the token). */
+export function auditExportUrl(format: "jsonl" | "csv", since?: string): string {
+  return `${API_URL}/audit/export${qs({ format, since })}`;
+}
+
+export function validateAudit(): Promise<AuditValidation> {
+  return request<AuditValidation>("/audit/validate");
 }
 
 export function getStats(): Promise<Stats> {

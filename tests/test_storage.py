@@ -323,7 +323,12 @@ def test_make_audit_from_result(settings: Settings) -> None:
     assert rec.post_id == "p1" and rec.platform == "bluesky"
     assert rec.content_ref == hashlib.sha256(result.post.uri.encode("utf-8")).hexdigest()  # type: ignore[union-attr]
     assert rec.decision == result.system_decision
-    assert rec.ground == {"basis": "terms", "policy_clause": "R1", "policy_version": "policy-1.0.0"}
+    assert {k: rec.ground[k] for k in ("basis", "policy_clause", "policy_version")} == {
+        "basis": "terms",
+        "policy_clause": "R1",
+        "policy_version": "policy-1.0.0",
+    }
+    assert rec.ground["explanation"] and rec.ground["legal_ground"] is None
     assert rec.automated is True and rec.automated_detection is True
     assert rec.model_version == result.score.model_version
     assert rec.policy_version == "policy-1.0.0"

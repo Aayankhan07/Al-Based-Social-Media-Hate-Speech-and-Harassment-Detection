@@ -38,5 +38,38 @@ services:
       db:
         condition: service_healthy
 
+  # Live consumers. Started only with `docker compose --profile live up -d`, and they
+  # still refuse to run until HHD_LIVE_INGEST_APPROVED and HHD_ETHICS_APPROVAL_REF are set.
+  ingest:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["live"]
+    restart: unless-stopped
+    command: ["hhd", "ingest", "jetstream", "--via-api"]
+    env_file:
+      - .env
+    environment:
+      HHD_API_URL: http://api:8000
+      HHD_JETSTREAM_CURSOR_PATH: /app/data/jetstream.cursor
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - api
+
+  discord:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["live"]
+    restart: unless-stopped
+    command: ["hhd", "discord"]
+    env_file:
+      - .env
+    environment:
+      HHD_API_URL: http://api:8000
+    depends_on:
+      - api
+
 volumes:
   pgdata:

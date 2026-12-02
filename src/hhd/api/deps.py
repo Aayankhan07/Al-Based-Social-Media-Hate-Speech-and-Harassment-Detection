@@ -32,6 +32,8 @@ class _State:
     scorer: Scorer | None = None
     repo: Any | None = None
     pipeline: Any | None = None
+    ingest: Any | None = None
+    labeler: Any | None = None
 
 
 runtime_settings = RuntimeSettings()
@@ -46,6 +48,8 @@ def reset_state() -> None:
     _state.scorer = None
     _state.repo = None
     _state.pipeline = None
+    _state.ingest = None
+    _state.labeler = None
     runtime_settings = RuntimeSettings()
 
 
@@ -111,6 +115,42 @@ def get_repo(settings: Annotated[Settings, Depends(get_settings)]) -> Any:
     return _state.repo
 
 
+def get_ingest_service(
+    settings: Annotated[Settings, Depends(get_settings)],
+    pipeline: Annotated[Any, Depends(get_pipeline)],
+    repo: Annotated[Any, Depends(get_repo)],
+) -> Any:
+    """Shared ``IngestService`` (URI idempotency, deletions, thread context, score-once)."""
+    if _state.ingest is None or _state.ingest.pipeline is not pipeline:
+        from hhd.ingest.service import IngestService
+
+        _state.ingest = IngestService(pipeline, repo, settings.dedupe_window_hours)
+    return _state.ingest
+
+
+def get_labeler(
+    settings: Annotated[Settings, Depends(get_settings)],
+    repo: Annotated[Any, Depends(get_repo)],
+) -> Any | None:
+    """LabelerClient for reviewer and appeal follow-ups, or None when no labeler is configured."""
+    if not settings.labeler_token:
+        return None
+    if _state.labeler is None:
+        from hhd.actions.labeler_client import LabelerClient
+
+        state = repo if hasattr(repo, "active_labels") else None
+        _state.labeler = LabelerClient(settings.labeler_url, settings.labeler_token, state=state)
+    return _state.labeler
+
+
+def get_harassment_aggregator(settings: Annotated[Settings, Depends(get_settings)]) -> Any | None:
+    """The pipeline's HarassmentAggregator when the harassment model is enabled, else None.
+    Queue items use it for the advisory ``harassment_score``."""
+    if not getattr(settings, "harassment_model_enabled", False):
+        return None
+    return getattr(get_pipeline(settings), "aggregator", None)
+
+
 def get_audit_factory() -> Callable[..., AuditRecord]:
     from hhd.audit import make_audit
 
@@ -146,4 +186,7 @@ __all__ = [
     "get_repo",
     "get_audit_factory",
     "get_policy_loader",
+    "get_ingest_service",
+    "get_labeler",
+    "get_harassment_aggregator",
 ]

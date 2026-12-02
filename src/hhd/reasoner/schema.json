@@ -30,7 +30,13 @@
       "description": "Exactly one clause id from the policy (H1-H5, R1-R6, O1-O5, E1-E6) or 'none'."
     },
     "rationale": {"type": "string", "description": "One sentence naming target, attack type and clause."},
-    "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "spans": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 5,
+      "description": "Optional. Up to five short substrings copied verbatim from POST_RAW that decided the label; empty when nothing in the post is hostile."
+    }
   },
   "required": ["violation", "category", "target", "severity", "policy_clause", "rationale", "confidence"]
 }

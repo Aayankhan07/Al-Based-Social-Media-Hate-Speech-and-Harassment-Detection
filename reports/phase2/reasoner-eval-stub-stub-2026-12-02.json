@@ -1,0 +1,89 @@
+{
+  "meta": {
+    "provider": "stub",
+    "model": "stub",
+    "policy_version": "policy-1.0.0",
+    "price_key": "stub/stub",
+    "cache_file": "reports/reasoner_cache/stub__stub__policy-1.0.0.jsonl",
+    "new_calls": 300,
+    "cache_hits": 0,
+    "provider_errors": 0,
+    "stopped": null,
+    "date": "2026-12-02",
+    "seed": 0,
+    "n": 300,
+    "datasets": "hatexplain hatecheck olid"
+  },
+  "per_set": {
+    "hatexplain": {
+      "n_sampled": 100.0,
+      "n_scored": 100.0,
+      "macro_f1": 0.19385342789598106,
+      "accuracy": 0.41,
+      "invalid_json_rate": 0.0,
+      "fallback_rate": 0.0,
+      "input_tokens_mean": 6597.73,
+      "output_tokens_mean": 46.0,
+      "cached_input_share": 0.0,
+      "cost_per_1k": 0.0,
+      "cost_per_1k_cached": 0.0,
+      "median_ms": 0.09205000242218375,
+      "p95_ms": 0.11366498947609215
+    },
+    "hatecheck": {
+      "n_sampled": 100.0,
+      "n_scored": 100.0,
+      "macro_f1": 0.1935483870967742,
+      "accuracy": 0.24,
+      "invalid_json_rate": 0.0,
+      "fallback_rate": 0.0,
+      "input_tokens_mean": 6559.75,
+      "output_tokens_mean": 46.0,
+      "cached_input_share": 0.0,
+      "cost_per_1k": 0.0,
+      "cost_per_1k_cached": 0.0,
+      "median_ms": 0.08895003702491522,
+      "p95_ms": 0.11084997095167637,
+      "hateful_accuracy": 0.0,
+      "non_hateful_accuracy": 1.0
+    },
+    "olid": {
+      "n_sampled": 100.0,
+      "n_scored": 100.0,
+      "macro_f1": 0.4152046783625731,
+      "accuracy": 0.71,
+      "invalid_json_rate": 0.0,
+      "fallback_rate": 0.0,
+      "input_tokens_mean": 6607.92,
+      "output_tokens_mean": 46.0,
+      "cached_input_share": 0.0,
+      "cost_per_1k": 0.0,
+      "cost_per_1k_cached": 0.0,
+      "median_ms": 0.09240000508725643,
+      "p95_ms": 0.12068498763255774
+    }
+  },
+  "overall": {
+    "n_scored": 300.0,
+    "macro_f1_mean": 0.26753549778510943,
+    "accuracy_mean": 0.4533333333333333,
+    "invalid_json_rate": 0.0,
+    "fallback_rate": 0.0,
+    "input_tokens_total": 1976540.0,
+    "output_tokens_total": 13800.0,
+    "cost_per_1k": 0.0,
+    "cost_per_1k_cached": 0.0,
+    "median_ms": 0.09134999709203839,
+    "p95_ms": 0.11880997626576573
+  },
+  "plausibility": {
+    "n": 59.0,
+    "token_precision": 0.0,
+    "token_recall": 0.0,
+    "token_f1": 0.0,
+    "iou_f1": 0.0,
+    "span_coverage": 0.0,
+    "span_located_rate": NaN
+  },
+  "notes": []
+}

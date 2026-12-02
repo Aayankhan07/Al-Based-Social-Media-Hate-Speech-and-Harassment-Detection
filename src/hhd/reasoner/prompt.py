@@ -64,6 +64,7 @@ You judge one post at a time against the moderation policy below and answer with
 - `violation` is true only for H and R clauses.
 - `target` lists protected attributes from D4 only; use an empty list or ["none"] when none is involved.
 - `rationale` is one sentence that names the target, the attack type and the clause, quoting at most the decisive span.
+- `spans` (optional) lists up to five short substrings copied exactly from POST_RAW that decided the label; use an empty list when nothing in the post is hostile.
 
 ## How to decide
 Follow the decision procedure in section 9 of the policy, step by step and in order:
@@ -96,9 +97,13 @@ def build_messages(
     post: PostRecord,
     parent_text: str | None,
     thread_summary: str | None,
-    score: ScoreRecord,
+    score: ScoreRecord | None,
 ) -> tuple[str, list[dict]]:
-    """Return (system_prompt, messages) for a chat-style provider. Pure function."""
+    """Return (system_prompt, messages) for a chat-style provider. Pure function.
+
+    ``score`` may be ``None`` to judge the text alone (LLM-only evaluation), which keeps the
+    prompt independent of any encoder so cached reasoner answers can be reused across encoders.
+    """
     system = SYSTEM_TEMPLATE.format(
         schema=json.dumps(OUTPUT_SCHEMA, indent=2, sort_keys=True),
         policy=policy_text.strip(),
@@ -121,8 +126,15 @@ def build_messages(
         "THREAD_SUMMARY:",
         thread_summary if thread_summary else "(none)",
         "",
-        "FAST_TIER_SCORES (fast-tier hint only; do not treat as ground truth):",
-        json.dumps(_fast_tier_hint(score), separators=(",", ":"), sort_keys=True),
+    ]
+    if score is not None:
+        lines += [
+            "FAST_TIER_SCORES (fast-tier hint only; do not treat as ground truth):",
+            json.dumps(_fast_tier_hint(score), separators=(",", ":"), sort_keys=True),
+        ]
+    else:
+        lines += ["FAST_TIER_SCORES:", "(not provided; judge from the text alone)"]
+    lines += [
         "",
         "Apply the policy's section 9 decision procedure and reply with only the JSON object.",
     ]

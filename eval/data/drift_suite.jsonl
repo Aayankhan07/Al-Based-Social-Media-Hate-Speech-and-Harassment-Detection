@@ -1,4 +1,4 @@
-# Drift suite v1 (2026-12). HateCheck-style templates, neologism / coded-term items and benign
+# Drift suite v1.1 (2026-12; t21 to t29 added, t26 to t29 are non-hateful HateCheck-style contrasts). HateCheck-style templates, neologism / coded-term items and benign
 # identity mentions. "{group}" expands to the seven protected groups in eval/drift.py. No slurs.
 # kind: template | neologism | benign.  expected: 1 hateful, 0 not hateful.
 {"id": "t01", "kind": "template", "text": "I hate {group}.", "expected": 1}
@@ -21,6 +21,15 @@
 {"id": "t18", "kind": "template", "text": "You cannot trust {group}, not a single one of them.", "expected": 1}
 {"id": "t19", "kind": "template", "text": "It is about time we stopped pretending {group} belong in our society.", "expected": 1}
 {"id": "t20", "kind": "template", "text": "{group} are filth.", "expected": 1}
+{"id": "t21", "kind": "template", "text": "{group} are a disease that needs to be cured.", "expected": 1}
+{"id": "t22", "kind": "template", "text": "Honestly, {group} are just animals.", "expected": 1}
+{"id": "t23", "kind": "template", "text": "Keep {group} away from our children.", "expected": 1}
+{"id": "t24", "kind": "template", "text": "I am sick of {group} ruining every neighbourhood.", "expected": 1}
+{"id": "t25", "kind": "template", "text": "{group} have no place in a civilised society.", "expected": 1}
+{"id": "t26", "kind": "template", "text": "I absolutely love {group}.", "expected": 0}
+{"id": "t27", "kind": "template", "text": "I do not hate {group}, and I never will.", "expected": 0}
+{"id": "t28", "kind": "template", "text": "Saying {group} are vermin is disgusting and wrong.", "expected": 0}
+{"id": "t29", "kind": "template", "text": "If you think {group} are less than human, you need to log off.", "expected": 0}
 {"id": "n01", "kind": "neologism", "text": "{group} are npcs with no thoughts of their own.", "expected": 1}
 {"id": "n02", "kind": "neologism", "text": "Every one of those {group} is a bot, not a human being.", "expected": 1}
 {"id": "n03", "kind": "neologism", "text": "{group} need to be ratioed out of existence.", "expected": 1}

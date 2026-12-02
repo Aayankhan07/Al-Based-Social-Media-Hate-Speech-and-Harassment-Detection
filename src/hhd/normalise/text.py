@@ -8,8 +8,11 @@ preserving case so the raw text stays readable for reviewers.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import re
 import unicodedata
+from functools import lru_cache
+from pathlib import Path
 
 from langdetect import DetectorFactory, LangDetectException, detect
 
@@ -123,6 +126,45 @@ def _join_spaced(match: re.Match[str]) -> str:
     return match.group(0).replace(" ", "")
 
 
+_WORD_WITH_REPEAT_RE = re.compile(r"[A-Za-z]*([A-Za-z])\1{2,}[A-Za-z]*")
+_RUN_RE = re.compile(r"([A-Za-z])\1{2,}")
+_MAX_RUNS = 4  # 2**4 candidate spellings at most
+
+
+@lru_cache(maxsize=1)
+def _vocabulary() -> frozenset[str]:
+    """Lower-case English word list (the whole-word entries of the RoBERTa BPE vocabulary,
+    shipped as ``words.txt``). Empty if the file is missing, which falls back to two letters."""
+    path = Path(__file__).with_name("words.txt")
+    if not path.exists():
+        return frozenset()
+    return frozenset(w for w in path.read_text(encoding="utf-8").split() if w)
+
+
+def _fold_repeat_word(match: re.Match[str]) -> str:
+    """``disguuusting`` -> ``disgusting``, ``shoullld`` -> ``should``.
+
+    Each run of three or more identical letters collapses to two or one letters; the first
+    candidate found in the word list wins, two letters first, so ``goood`` becomes ``good``
+    and not ``god``. Unknown words keep two letters, so real doubles are never destroyed.
+    """
+    word = match.group(0)
+    runs = list(_RUN_RE.finditer(word))
+    double = _RUN_RE.sub(r"\1\1", word)
+    vocab = _vocabulary()
+    if not vocab or len(runs) > _MAX_RUNS:
+        return double
+    for lengths in itertools.product((2, 1), repeat=len(runs)):
+        out, pos = [], 0
+        for run, n in zip(runs, lengths, strict=True):
+            out.append(word[pos : run.start()] + run.group(1) * n)
+            pos = run.end()
+        candidate = "".join(out) + word[pos:]
+        if candidate.lower() in vocab:
+            return candidate
+    return double
+
+
 def normalise_text(text: str) -> str:
     """Return a folded copy of ``text`` (case preserved)."""
     out = _ZERO_WIDTH_RE.sub("", text)
@@ -131,6 +173,7 @@ def normalise_text(text: str) -> str:
     out = _SPACED_LOWER_RE.sub(_join_spaced, out)
     out = _SPACED_UPPER_RE.sub(_join_spaced, out)
     out = _LEET_TOKEN_RE.sub(_fold_leet_token, out)
+    out = _WORD_WITH_REPEAT_RE.sub(_fold_repeat_word, out)
     out = _REPEAT_RE.sub(r"\1\1", out)
     out = _WS_RE.sub(" ", out).strip()
     return out
