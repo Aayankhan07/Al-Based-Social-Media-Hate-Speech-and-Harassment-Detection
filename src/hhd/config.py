@@ -2,12 +2,26 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+
+def _find_repo_root() -> Path:
+    """Source checkout root when running from the repo (editable install); otherwise
+    ``HHD_HOME`` or the working directory, so a regular ``pip install .`` (e.g. the
+    Docker image, WORKDIR /app) still finds policy/, config/ and data/."""
+    if home := os.environ.get("HHD_HOME"):
+        return Path(home).resolve()
+    checkout = Path(__file__).resolve().parents[2]
+    if (checkout / "pyproject.toml").exists() and (checkout / "policy").is_dir():
+        return checkout
+    return Path.cwd().resolve()
+
+
+REPO_ROOT = _find_repo_root()
 
 
 class Settings(BaseSettings):
@@ -34,6 +48,7 @@ class Settings(BaseSettings):
     reasoner_model: str = "claude-haiku-5-5"
     reasoner_timeout_s: float = 8.0
     reasoner_retries: int = 2
+    reasoner_backoff_s: float = Field(default=0.5, description="Base delay before retrying a provider error; doubles each try.")
     policy_path: str = (REPO_ROOT / "policy" / "policy.md").as_posix()
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None

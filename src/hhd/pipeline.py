@@ -1,6 +1,6 @@
 """Pipeline orchestration: stages 2 to 8 for one post.
 
-Order in ``Pipeline.process``: normalise -> score -> allow-list -> route ->
+Order in ``Pipeline.process``: normalise -> score -> route -> allow-list ->
 reasoner (escalate only) -> aggregator (flagged only) -> R5/R6 override ->
 decision via the action matrix -> save -> audit -> action sinks.
 
@@ -11,8 +11,9 @@ wires the real modules and imports them lazily.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
 
 from hhd.actions.policy_matrix import decide, needs_review
@@ -20,6 +21,7 @@ from hhd.config import Settings
 from hhd.schemas import (
     AggregatorSignal,
     AuditRecord,
+    Band,
     Category,
     Decision,
     ModerationResult,
@@ -155,58 +157,104 @@ class Pipeline:
         self.actions: list[ActionSink] = list(actions or [])
         self.normaliser: Normaliser = normaliser or _default_normaliser
         self.audit_factory: AuditFactory = audit_factory or _default_audit
-        self.allowlist: list[str] = [k.lower() for k in (allowlist or []) if k.strip()]
+        self.allowlist: list[str] = []
+        self._allowlist_re: re.Pattern[str] | None = None
+        self.set_allowlist(list(allowlist or []))
         self.strength: Strength = "low"
         self.threshold_strict: float = settings.threshold_strict
+        existing = getattr(router, "thresholds", None)
+        # Snapshot of the configured rows so "low" strength restores them exactly.
+        self._base_thresholds: dict[str, dict[str, float]] | None = (
+            {g: dict(r) for g, r in existing.items()} if isinstance(existing, dict) else None
+        )
 
     # -- knobs -------------------------------------------------------------
 
     def set_allowlist(self, keywords: list[str]) -> None:
+        """Allow-list keywords match whole words only (case-insensitive), never substrings."""
         self.allowlist = [k.strip().lower() for k in keywords if k.strip()]
+        if not self.allowlist:
+            self._allowlist_re = None
+            return
+        alternatives = "|".join(re.escape(k) for k in sorted(self.allowlist, key=len, reverse=True))
+        # \w lookarounds instead of \b so keywords that start or end with punctuation still match.
+        self._allowlist_re = re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)", re.IGNORECASE)
 
     def set_strength(self, strength: Strength) -> None:
-        """Low keeps the configured thresholds; High lowers low->0.20 and high->0.85."""
+        """Low restores the configured thresholds. High caps every row (default and
+        per-target overrides) at low <= 0.20 and high <= 0.85; it never loosens a row."""
         if strength not in ("low", "high"):
             raise ValueError(f"strength must be 'low' or 'high', got {strength!r}")
         self.strength = strength
-        if strength == "high":
-            default = {
-                "low": HIGH_STRENGTH_THRESHOLDS["low"],
-                "high": HIGH_STRENGTH_THRESHOLDS["high"],
-                "strict": self.threshold_strict,
-            }
-        else:
-            default = {
+        base = self._base_thresholds or {
+            "default": {
                 "low": self.settings.threshold_low,
                 "high": self.settings.threshold_high,
                 "strict": self.threshold_strict,
             }
-        existing = getattr(self.router, "thresholds", None)
-        thresholds: dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
-        thresholds["default"] = default
+        }
+        thresholds: dict[str, dict[str, float]] = {}
+        for group, row in base.items():
+            new_row = dict(row)
+            if strength == "high":
+                for key in ("low", "high"):
+                    if key in new_row or group == "default":
+                        new_row[key] = min(new_row.get(key, 1.0), HIGH_STRENGTH_THRESHOLDS[key])
+            thresholds[group] = new_row
         if hasattr(self.router, "thresholds"):
             self.router.thresholds = thresholds  # type: ignore[attr-defined]
         else:
             self.router = type(self.router)(self.settings, thresholds)  # type: ignore[call-arg]
 
+    def effective_thresholds(self, target_group: str = "default") -> dict[str, float]:
+        """Thresholds the router currently applies to ``target_group``."""
+        row_fn = getattr(self.router, "row", None)
+        if callable(row_fn):
+            return dict(row_fn(target_group))
+        rows: dict[str, dict[str, float]] = getattr(self.router, "thresholds", None) or {}
+        return dict(rows.get("default", {}), **rows.get(target_group, {}))
+
+    def _strict_threshold(self, target_group: str) -> float:
+        strict_fn = getattr(self.router, "strict_threshold", None)
+        if callable(strict_fn):
+            return float(strict_fn(target_group))
+        return self.threshold_strict
+
     # -- helpers -----------------------------------------------------------
 
     def _allowlisted(self, text: str) -> str | None:
-        low = text.lower()
-        for kw in self.allowlist:
-            if kw in low:
-                return kw
-        return None
+        if self._allowlist_re is None or not text:
+            return None
+        m = self._allowlist_re.search(text)
+        return m.group(0).lower() if m else None
 
     def _score(self, post: PostRecord) -> ScoreRecord:
         text = post.text_norm or post.text
         score = self.scorer.score_texts([text])[0]
         return score.model_copy(update={"post_id": post.post_id})
 
+    @staticmethod
+    def _target_id(post: PostRecord) -> str | None:
+        """Who a flagged post is aimed at. Top-level posts have no target, and a reply
+        to yourself targets nobody, so both return ``None`` and skip the aggregator."""
+        target = post.parent_author_id or post.reply_root
+        if not target or target == post.author_id:
+            return None
+        return target
+
     def _signals(self, post: PostRecord) -> list[AggregatorSignal]:
-        target_id = post.parent_author_id or post.reply_root or "unknown"
+        target_id = self._target_id(post)
+        if target_id is None:
+            return []
+        ts = post.created_at or utcnow()
+        persist = getattr(self.repo, "add_flagged_event", None)
+        if callable(persist):
+            try:
+                persist(post.author_id, target_id, post.post_id, ts)
+            except Exception:  # persistence failure must not block a decision
+                log.exception("could not persist flagged event for post %s", post.post_id)
         try:
-            return list(self.aggregator.add_flagged(post, target_id=target_id, ts=post.created_at or utcnow()))
+            return list(self.aggregator.add_flagged(post, target_id=target_id, ts=ts))
         except Exception:  # aggregator failure must not block a decision
             log.exception("aggregator failed for post %s", post.post_id)
             return []
@@ -230,20 +278,16 @@ class Pipeline:
         post = self.normaliser(post)
         score = self._score(post)
 
-        kw = self._allowlisted(post.text_norm or post.text)
-        if kw is not None:
-            router_decision = RouterDecision(
-                post_id=post.post_id,
-                band="pass",
-                score=score.risk,
-                threshold_low=self.settings.threshold_low,
-                threshold_high=self.settings.threshold_high,
-                target_group=score.top_target,
-                reason=f"allowlist:{kw}",
+        router_decision = self.router.route(score)
+        router_decision = router_decision.model_copy(update={"post_id": post.post_id})
+        kw = self._allowlisted(post.text) or self._allowlisted(post.text_norm or "")
+        if kw is not None and router_decision.band != "pass":
+            # An allow-listed term softens the band by one step but never skips review:
+            # escalate -> pass, auto_label -> escalate (reasoner plus human queue).
+            new_band: Band = "pass" if router_decision.band == "escalate" else "escalate"
+            router_decision = router_decision.model_copy(
+                update={"band": new_band, "reason": f"allowlist:{kw} ({router_decision.reason})"}
             )
-        else:
-            router_decision = self.router.route(score)
-            router_decision = router_decision.model_copy(update={"post_id": post.post_id})
 
         reasoner_out: ReasonerOutput | None = None
         if router_decision.band == "escalate":
@@ -260,9 +304,8 @@ class Pipeline:
             decision = self._apply_signal_override(decision, signals)
 
         has_alert = any(s.level == "alert" for s in signals)
-        strict_met = score.risk >= self.threshold_strict and (
-            reasoner_out is None or reasoner_out.confidence >= self.threshold_strict
-        )
+        strict = self._strict_threshold(score.top_target)
+        strict_met = score.risk >= strict and (reasoner_out is None or reasoner_out.confidence >= strict)
         action = decide(decision.category, decision.severity, post.platform, router_decision.band, strict_met)
         decision = decision.model_copy(update={"action": action})
         review = needs_review(
@@ -308,14 +351,20 @@ def build_default_pipeline(settings: Settings, actions: list[ActionSink] | None 
     sinks: list[ActionSink] = list(actions or [])
     if settings.labeler_token:
         sinks.append(LabelerClient(settings.labeler_url, settings.labeler_token))
-    engine = init_db(settings.database_url)
+    repo = Repo(init_db(settings.database_url))
+    aggregator = HarassmentAggregator(settings)
+    # Rebuild aggregator state from persisted flagged events so a restart keeps history.
+    lookback = max(timedelta(days=settings.repeat_window_days), timedelta(hours=settings.pile_on_window_hours))
+    restored = aggregator.load_from_rows(repo.flagged_events(since=utcnow() - lookback))
+    if restored:
+        log.info("aggregator restored %d flagged events", restored)
     return Pipeline(
         settings=settings,
         scorer=get_scorer(settings),
         router=Router(settings, None),
         reasoner=PolicyReasoner(settings),
-        aggregator=HarassmentAggregator(settings),
-        repo=Repo(engine),
+        aggregator=aggregator,
+        repo=repo,
         actions=sinks,
     )
 

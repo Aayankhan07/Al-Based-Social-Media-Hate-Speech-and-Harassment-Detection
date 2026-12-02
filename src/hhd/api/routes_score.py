@@ -14,7 +14,8 @@ router = APIRouter(tags=["scoring"])
 
 
 class ScoreRequest(BaseModel):
-    texts: list[str] = Field(min_length=1, max_length=10_000)
+    # Kept small: scoring is synchronous CPU work and a huge batch would stall the worker.
+    texts: list[str] = Field(min_length=1, max_length=256)
 
 
 class ModerateRequest(BaseModel):

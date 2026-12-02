@@ -7,13 +7,13 @@ import type { Stats } from "@/lib/types";
 import styles from "./page.module.css";
 
 const KNOWN: { key: keyof Stats & string; label: string; kind: "count" | "rate" }[] = [
-  { key: "total_results", label: "Posts moderated", kind: "count" },
+  { key: "posts", label: "Posts moderated", kind: "count" },
+  { key: "flagged", label: "Flagged (action taken)", kind: "count" },
   { key: "needs_review", label: "Awaiting review", kind: "count" },
   { key: "reviewed", label: "Reviewed", kind: "count" },
   { key: "passed", label: "Passed", kind: "count" },
   { key: "escalated", label: "Escalated", kind: "count" },
   { key: "auto_labelled", label: "Auto-labelled", kind: "count" },
-  { key: "labels_emitted", label: "Labels emitted", kind: "count" },
   { key: "escalation_rate", label: "Escalation rate", kind: "rate" },
   { key: "overturn_rate", label: "Reviewer overturn rate", kind: "rate" },
   { key: "open_appeals", label: "Open appeals", kind: "count" },

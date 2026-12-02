@@ -290,13 +290,18 @@ def test_reviews_write_audit_and_leave_queue(client: TestClient, repo: InMemoryR
 
 def test_appeals_flow(client: TestClient) -> None:
     body = {"post_id": "p1", "appellant_id": "u1", "text": "this was satire"}
-    r = client.post("/appeals", json=body, headers=AUTH)
-    assert r.status_code == 201 and r.json()["status"] == "open"
+    assert client.post("/appeals", json=body, headers=AUTH).status_code == 404  # no result yet
+    client.post("/moderate", json=post_payload("[hate] x"), headers=AUTH)
+    r = client.post("/appeals", json={**body, "status": "upheld"}, headers=AUTH)
+    assert r.status_code == 201 and r.json()["status"] == "open"  # clients cannot pre-resolve
+    assert client.post("/appeals", json=body, headers=AUTH).status_code == 409  # one open appeal per post
     assert len(client.get("/appeals", headers=AUTH, params={"status": "open"}).json()) == 1
     assert client.get("/appeals", headers=AUTH, params={"status": "upheld"}).json() == []
     r2 = client.post("/appeals/p1/resolve", json={"status": "overturned", "resolver_id": "rev1"}, headers=AUTH)
     assert r2.status_code == 200
     assert r2.json()["status"] == "overturned" and r2.json()["resolver_id"] == "rev1"
+    again = client.post("/appeals/p1/resolve", json={"status": "upheld", "resolver_id": "rev2"}, headers=AUTH)
+    assert again.status_code == 409
     assert client.post("/appeals/zzz/resolve", json={"status": "upheld", "resolver_id": "r"}, headers=AUTH).status_code == 404
     assert client.get("/appeals", headers=AUTH, params={"status": "bogus"}).status_code == 422
 
@@ -329,14 +334,29 @@ def test_settings_strength_persists_and_changes_routing(client: TestClient, pipe
     assert client.put("/settings/strength", json={"strength": "max"}, headers=AUTH).status_code == 422
 
 
-def test_settings_allowlist_persists_and_forces_pass(client: TestClient) -> None:
+def test_settings_allowlist_persists_and_softens_band(client: TestClient) -> None:
     assert client.get("/settings/allowlist", headers=AUTH).json() == {"allowlist": []}
     r = client.put("/settings/allowlist", json={"allowlist": ["quote", " [hate] ", ""]}, headers=AUTH)
     assert r.status_code == 200
     assert r.json()["allowlist"] == ["[hate]", "quote"]
     assert client.get("/settings/allowlist", headers=AUTH).json()["allowlist"] == ["[hate]", "quote"]
     res = client.post("/moderate", json=post_payload("[hate] quoted for research"), headers=AUTH).json()
-    assert res["router"]["band"] == "pass" and res["router"]["reason"].startswith("allowlist:")
+    # auto_label is softened to escalate (reasoner + review), never straight to pass
+    assert res["router"]["band"] == "escalate" and res["router"]["reason"].startswith("allowlist:")
+    assert res["needs_review"] is True
+
+
+def test_settings_reject_unknown_fields(client: TestClient) -> None:
+    client.put("/settings/allowlist", json={"allowlist": ["quote"]}, headers=AUTH)
+    # The old dashboard sent {"words": [...]} / {"level": "High"}; both must fail loudly,
+    # never silently clear the allow-list.
+    assert client.put("/settings/allowlist", json={"words": ["x"]}, headers=AUTH).status_code == 422
+    assert client.get("/settings/allowlist", headers=AUTH).json()["allowlist"] == ["quote"]
+    assert client.put("/settings/strength", json={"level": "High"}, headers=AUTH).status_code == 422
+
+
+def test_score_batch_is_capped(client: TestClient) -> None:
+    assert client.post("/score", json={"texts": ["x"] * 257}, headers=AUTH).status_code == 422
 
 
 def test_openapi_has_tags(client: TestClient) -> None:

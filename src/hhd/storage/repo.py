@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -106,6 +106,8 @@ class Repo:
             post_row = s.get(PostRow, review.post_id)
             text = post_row.payload.get("text", "") if post_row else ""
             model_version = result_row.payload.get("score", {}).get("model_version") if result_row else None
+            # A re-review replaces the earlier label instead of adding a second training row.
+            s.execute(delete(TrainingStoreRow).where(TrainingStoreRow.post_id == review.post_id))
             s.add(
                 TrainingStoreRow(
                     post_id=review.post_id,
@@ -215,6 +217,19 @@ class Repo:
             posts = s.scalar(select(func.count()).select_from(PostRow)) or 0
             flagged = s.scalar(select(func.count()).select_from(ResultRow).where(ResultRow.action != "none")) or 0
             escalated = s.scalar(select(func.count()).select_from(ResultRow).where(ResultRow.band == "escalate")) or 0
+            auto_labelled = (
+                s.scalar(select(func.count()).select_from(ResultRow).where(ResultRow.band == "auto_label")) or 0
+            )
+            passed = s.scalar(select(func.count()).select_from(ResultRow).where(ResultRow.band == "pass")) or 0
+            awaiting = (
+                s.scalar(
+                    select(func.count())
+                    .select_from(ResultRow)
+                    .where(ResultRow.needs_review.is_(True))
+                    .where(ResultRow.post_id.not_in(select(ReviewRow.post_id)))
+                )
+                or 0
+            )
             reviewed = s.scalar(select(func.count()).select_from(ReviewRow)) or 0
             overturned = (
                 s.scalar(
@@ -230,6 +245,9 @@ class Repo:
             "posts": int(posts),
             "flagged": int(flagged),
             "escalated": int(escalated),
+            "auto_labelled": int(auto_labelled),
+            "passed": int(passed),
+            "needs_review": int(awaiting),
             "reviewed": int(reviewed),
             "escalation_rate": (escalated / posts) if posts else 0.0,
             "overturn_rate": (overturned / reviewed) if reviewed else 0.0,

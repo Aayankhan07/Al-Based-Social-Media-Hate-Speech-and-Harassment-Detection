@@ -45,7 +45,7 @@ export default function Nav() {
             autoComplete="username"
           />
         </label>
-        <span className={`${styles.api} muted`} title="NEXT_PUBLIC_HHD_API_URL">
+        <span className={`${styles.api} muted`} title="Proxied server-side to HHD_API_URL">
           API: <code>{API_URL}</code>
         </span>
       </div>

@@ -46,8 +46,8 @@ jobs:
       - run: npm ci
       - run: npm run build
         env:
-          NEXT_PUBLIC_HHD_API_URL: http://localhost:8000
-          NEXT_PUBLIC_HHD_API_TOKEN: ci-token
+          HHD_API_URL: http://localhost:8000
+          HHD_API_TOKEN: ci-token
 
   labeler:
     runs-on: ubuntu-latest

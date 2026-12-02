@@ -247,6 +247,21 @@ def test_judge_retries_on_provider_exception(settings: Settings, scorer: FakeSco
     assert out.policy_clause == "H2"
 
 
+def test_judge_backs_off_exponentially_on_provider_errors(
+    scorer: FakeScorer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hhd.reasoner.reasoner as reasoner_mod
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(reasoner_mod.time, "sleep", sleeps.append)
+    s = Settings(_env_file=None, reasoner_provider="stub", reasoner_retries=2, reasoner_backoff_s=0.5)
+    provider = SequenceProvider([RuntimeError("a"), RuntimeError("b"), RuntimeError("c")])
+    post = make_post("x")
+    out = PolicyReasoner(s, provider=provider).judge(post, scorer.score_texts([post.text])[0])
+    assert out.rationale == FAILED_RATIONALE
+    assert sleeps == [0.5, 1.0]  # no sleep after the final attempt
+
+
 def test_judge_falls_back_after_all_retries(settings: Settings, scorer: FakeScorer) -> None:
     provider = SequenceProvider(["bad", "bad", "bad", "bad"])
     post = make_post("x")

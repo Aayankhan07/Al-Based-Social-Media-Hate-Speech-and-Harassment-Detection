@@ -177,8 +177,10 @@ export interface Page<T> {
   total: number;
 }
 
+/** Mirrors `Repo.stats()` in src/hhd/storage/repo.py. */
 export interface Stats {
-  total_results?: number;
+  posts?: number;
+  flagged?: number;
   needs_review?: number;
   reviewed?: number;
   escalated?: number;
@@ -187,7 +189,6 @@ export interface Stats {
   escalation_rate?: number;
   overturn_rate?: number;
   open_appeals?: number;
-  labels_emitted?: number;
   [key: string]: number | string | undefined;
 }
 
@@ -196,12 +197,14 @@ export interface PolicyInfo {
   version: string;
 }
 
-export type StrengthLevel = "Low" | "High";
+// Mirror StrengthBody / StrengthResponse / AllowlistBody in src/hhd/api/routes_settings.py.
+export type StrengthLevel = "low" | "high";
 
 export interface StrengthSetting {
-  level: StrengthLevel;
+  strength: StrengthLevel;
+  thresholds: { low: number; high: number; strict: number };
 }
 
 export interface AllowlistSetting {
-  words: string[];
+  allowlist: string[];
 }

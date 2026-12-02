@@ -1,6 +1,7 @@
 /**
  * Typed fetch client for the HHD FastAPI service (Task 8).
- * Every call sends `Authorization: Bearer ${NEXT_PUBLIC_HHD_API_TOKEN}`.
+ * Calls go to the dashboard's own `/api/hhd/*` route handler, which adds the bearer
+ * token server-side, so the token is never shipped to the browser.
  */
 import type {
   AllowlistSetting,
@@ -16,8 +17,7 @@ import type {
   StrengthSetting,
 } from "./types";
 
-export const API_URL = (process.env.NEXT_PUBLIC_HHD_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
-const API_TOKEN = process.env.NEXT_PUBLIC_HHD_API_TOKEN ?? "";
+export const API_URL = "/api/hhd";
 
 export class ApiError extends Error {
   status: number;
@@ -33,7 +33,6 @@ export class ApiError extends Error {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     Accept: "application/json",
-    Authorization: `Bearer ${API_TOKEN}`,
     ...(init.headers as Record<string, string> | undefined),
   };
   if (init.body !== undefined) headers["Content-Type"] = "application/json";
@@ -107,7 +106,7 @@ export function getStrength(): Promise<StrengthSetting> {
 }
 
 export function putStrength(level: StrengthLevel): Promise<StrengthSetting> {
-  return request<StrengthSetting>("/settings/strength", { method: "PUT", body: JSON.stringify({ level }) });
+  return request<StrengthSetting>("/settings/strength", { method: "PUT", body: JSON.stringify({ strength: level }) });
 }
 
 export function getAllowlist(): Promise<AllowlistSetting> {
@@ -115,7 +114,7 @@ export function getAllowlist(): Promise<AllowlistSetting> {
 }
 
 export function putAllowlist(words: string[]): Promise<AllowlistSetting> {
-  return request<AllowlistSetting>("/settings/allowlist", { method: "PUT", body: JSON.stringify({ words }) });
+  return request<AllowlistSetting>("/settings/allowlist", { method: "PUT", body: JSON.stringify({ allowlist: words }) });
 }
 
 export function errorMessage(err: unknown): string {

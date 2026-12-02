@@ -108,7 +108,7 @@ python -m src.models.parity --fp32 ckpt/best --onnx models/fast-tier.onnx    # l
 
 **FastAPI service.** `uvicorn src.api.main:app --reload --port 8000`; health at `/healthz`, scoring at `POST /score`, queue API under `/queue`.
 
-**Dashboard.** `cd dashboard && npm run dev`, served on `http://localhost:3000` with `NEXT_PUBLIC_API_URL=http://localhost:8000`.
+**Dashboard.** `cd dashboard && npm run dev`, served on `http://localhost:3000` with `HHD_API_URL=http://localhost:8000` and `HHD_API_TOKEN` in `dashboard/.env.local` (server-side only; the dashboard proxies API calls through `/api/hhd/*`).
 
 **Labeler.** `cd src/actions/labeler && npx @skyware/labeler setup` once, which registers the labeler on the dedicated account, then `npm run start`; the official client caches labeler definitions for six hours, so expect delay after changing label definitions ([atproto moderation docs](https://raw.githubusercontent.com/bluesky-social/atproto/main/packages/api/docs/moderation.md)). The ingestion consumer runs with `python -m src.ingest.jetstream_consumer --collections app.bsky.feed.post`; the Discord bot with `python -m src.ingest.discord_listener`.
 

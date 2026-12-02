@@ -117,9 +117,13 @@ class PolicyReasoner:
         for attempt in range(attempts):
             try:
                 raw, usage = self.provider.complete(system, messages, self.settings.reasoner_timeout_s)
-            except Exception as exc:  # provider/network failure: retry
+            except Exception as exc:  # provider/network failure: back off, then retry
                 last_error = f"provider error: {exc}"
                 log.warning("reasoner attempt %d/%d failed: %s", attempt + 1, attempts, last_error)
+                if attempt + 1 < attempts:
+                    delay = float(self.settings.reasoner_backoff_s) * (2**attempt)
+                    if delay > 0:
+                        time.sleep(delay)
                 continue
             total_in += int(usage.get("input_tokens", 0) or 0)
             total_out += int(usage.get("output_tokens", 0) or 0)

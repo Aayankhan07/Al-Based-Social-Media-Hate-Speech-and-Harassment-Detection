@@ -1,6 +1,6 @@
 # AI-Based Social Media Hate Speech and Harassment Detection
 
-**Status:** Planning (Phase 0) · **Started:** 2026-12-01 · **Target release:** May 2027
+**Status:** Phase 0 (harness and baselines); pipeline, API, dashboard and labeler code in place · **Started:** 2026-12-01 · **Target release:** May 2027
 
 An explainable, human-in-the-loop moderation system that detects hate speech and harassment on social media. It runs a fast fine-tuned encoder on every post, escalates only uncertain posts to a policy-reading language model, detects pile-ons and repeat targeting across threads, and routes flagged content to a moderator review queue with span highlights, cited policy clauses, appeals and an audit log. The first deployment target is Bluesky (via the free Jetstream firehose and a labeler), with a Discord bot as the secondary target.
 

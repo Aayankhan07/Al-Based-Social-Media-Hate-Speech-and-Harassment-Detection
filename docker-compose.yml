@@ -7,10 +7,11 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: hhd
-      POSTGRES_PASSWORD: hhd
+      POSTGRES_PASSWORD: ${HHD_DB_PASSWORD:?set HHD_DB_PASSWORD in .env}
       POSTGRES_DB: hhd
     ports:
-      - "5432:5432"
+      # Loopback only: the database is never exposed beyond this machine.
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -27,7 +28,7 @@ services:
     env_file:
       - .env
     environment:
-      HHD_DATABASE_URL: postgresql+psycopg://hhd:hhd@db:5432/hhd
+      HHD_DATABASE_URL: postgresql+psycopg://hhd:${HHD_DB_PASSWORD}@db:5432/hhd
     ports:
       - "8000:8000"
     volumes:

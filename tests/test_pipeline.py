@@ -309,7 +309,37 @@ def test_auto_label_uses_score_not_reasoner(parts: dict[str, Any]) -> None:
     assert res.system_decision.policy_clause == "H1"
     assert res.system_decision.target == ["religion"]
     assert res.system_decision.action == "warn"
-    assert parts["aggregator"].calls[0][1] == "unknown"
+    # top-level post: nobody is targeted, so the aggregator is not involved
+    assert parts["aggregator"].calls == []
+
+
+def test_top_level_posts_never_build_a_pile_on(parts: dict[str, Any]) -> None:
+    from hhd.aggregate.aggregator import HarassmentAggregator
+
+    p = build(parts, aggregator=HarassmentAggregator(parts["settings"]))
+    for i in range(10):
+        post = make_post("[insult] x", post_id=f"t{i}").model_copy(update={"author_id": f"author{i}"})
+        res = p.process(post)
+        assert res.signals == []
+        assert res.system_decision.policy_clause == "R1"
+
+
+def test_self_reply_is_not_targeting(parts: dict[str, Any]) -> None:
+    p = build(parts)
+    p.process(make_post("[insult] me", parent_author_id="a1"))  # make_post author is a1
+    assert parts["aggregator"].calls == []
+
+
+def test_flagged_events_are_persisted_when_repo_supports_it(parts: dict[str, Any]) -> None:
+    saved: list[tuple[str, str, str]] = []
+
+    class PersistingRepo(InMemoryRepo):
+        def add_flagged_event(self, author_id: str, target_id: str, post_id: str, ts: datetime) -> None:
+            saved.append((author_id, target_id, post_id))
+
+    p = build(parts, repo=PersistingRepo())
+    p.process(make_post("[insult] you", parent_author_id="victim"))
+    assert saved == [("a1", "victim", "p1")]
 
 
 def test_escalate_calls_reasoner_with_parent_text(parts: dict[str, Any]) -> None:
@@ -333,15 +363,27 @@ def test_escalate_non_violation_gives_none(parts: dict[str, Any]) -> None:
     assert parts["aggregator"].calls == []
 
 
-def test_allowlist_forces_pass(parts: dict[str, Any]) -> None:
-    p = build(parts, allowlist=["[HATE]"])
+def test_allowlist_softens_band_by_one_step(parts: dict[str, Any]) -> None:
+    p = build(parts, allowlist=["[HATE]", "[maybe]"])
+    # auto_label -> escalate: goes to the reasoner and the review queue, never straight to pass
     res = p.process(make_post("[hate] research quote"))
-    assert res.router.band == "pass"
-    assert res.router.reason == "allowlist:[hate]"
-    assert res.system_decision.action == "none"
-    assert parts["reasoner"].calls == []
+    assert res.router.band == "escalate"
+    assert res.router.reason.startswith("allowlist:[hate]")
+    assert res.needs_review is True
+    assert len(parts["reasoner"].calls) == 1
+    # escalate -> pass
+    res2 = p.process(make_post("[maybe] reclaimed", post_id="p2"))
+    assert res2.router.band == "pass" and res2.system_decision.action == "none"
+    assert len(parts["reasoner"].calls) == 1
     p.set_allowlist([])
-    assert p.process(make_post("[hate] research quote", post_id="p2")).router.band == "auto_label"
+    assert p.process(make_post("[hate] research quote", post_id="p3")).router.band == "auto_label"
+
+
+def test_allowlist_matches_whole_words_only(parts: dict[str, Any]) -> None:
+    p = build(parts, allowlist=["ho"])
+    # "ho" must not match inside "whole" / "hold": the post is routed normally
+    assert p.process(make_post("[maybe] hold the whole thing")).router.band == "escalate"
+    assert p.process(make_post("[maybe] ho ho", post_id="p2")).router.band == "pass"
 
 
 def test_discord_strict_delete_and_timeout(parts: dict[str, Any]) -> None:
@@ -410,6 +452,44 @@ def test_set_strength_adjusts_router_thresholds(parts: dict[str, Any]) -> None:
     assert p.router.thresholds["default"]["high"] == parts["settings"].threshold_high
     with pytest.raises(ValueError):
         p.set_strength("medium")  # type: ignore[arg-type]
+
+
+def test_set_strength_applies_to_per_target_overrides(settings: Settings) -> None:
+    from hhd.router import Router
+
+    rows = {"default": {"low": 0.30, "high": 0.92, "strict": 0.97}, "religion": {"low": 0.25, "high": 0.90}}
+    parts_real = {
+        "settings": settings,
+        "scorer": FakeScorer(),
+        "router": Router(settings, rows),
+        "reasoner": FakeReasoner(),
+        "aggregator": FakeAggregator(),
+        "repo": InMemoryRepo(),
+        "normaliser": identity_normaliser,
+        "audit_factory": fake_audit,
+    }
+    p = build(parts_real)
+    p.set_strength("high")
+    assert p.router.row("religion")["low"] == 0.20 and p.router.row("religion")["high"] == 0.85
+    assert p.router.row("default")["high"] == 0.85
+    p.set_strength("low")
+    assert p.router.row("religion") == {"low": 0.25, "high": 0.90, "strict": 0.97}
+    assert p.router.row("default")["high"] == 0.92
+
+
+def test_per_target_strict_threshold_is_used(settings: Settings) -> None:
+    from hhd.router import Router
+
+    # [threat] scores 0.96: below the default strict 0.97, above religion's 0.95
+    rows = {"default": {"low": 0.30, "high": 0.92, "strict": 0.97}, "religion": {"strict": 0.95}}
+    p = Pipeline(
+        settings=settings, scorer=FakeScorer(), router=Router(settings, rows), reasoner=FakeReasoner(),
+        aggregator=FakeAggregator(), repo=InMemoryRepo(), normaliser=identity_normaliser, audit_factory=fake_audit,
+    )
+    plain = p.process(make_post("[threat] now", platform="discord", uri="1/2"))
+    assert plain.system_decision.action == "timeout"
+    targeted = p.process(make_post("[threat] [group:religion] now", platform="discord", uri="1/3", post_id="p2"))
+    assert targeted.system_decision.action == "delete"
 
 
 def test_decision_from_score_prefers_harassment_type() -> None:

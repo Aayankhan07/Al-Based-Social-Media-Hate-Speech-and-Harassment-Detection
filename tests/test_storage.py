@@ -272,6 +272,9 @@ def test_stats_empty(repo: Repo) -> None:
         "posts": 0,
         "flagged": 0,
         "escalated": 0,
+        "auto_labelled": 0,
+        "passed": 0,
+        "needs_review": 0,
         "reviewed": 0,
         "escalation_rate": 0.0,
         "overturn_rate": 0.0,
@@ -295,6 +298,17 @@ def test_stats_rates(repo: Repo) -> None:
     assert s["escalation_rate"] == pytest.approx(0.5)
     assert s["overturn_rate"] == pytest.approx(0.5)
     assert s["open_appeals"] == 1
+    assert s["auto_labelled"] == 1 and s["passed"] == 1
+    assert s["needs_review"] == 1  # p3: queued, not yet reviewed
+
+
+def test_re_review_replaces_training_row(repo: Repo) -> None:
+    repo.save_result(make_result("p1", action="warn", band="escalate"))
+    repo.save_review(ReviewDecision(post_id="p1", reviewer_id="r1", decision=Decision(action="warn")))
+    repo.save_review(ReviewDecision(post_id="p1", reviewer_id="r2", decision=Decision(action="none")))
+    rows = [r for r in repo.training_rows() if r["post_id"] == "p1"]
+    assert len(rows) == 1
+    assert rows[0]["provenance"]["reviewer_id"] == "r2"
 
 
 # ---------------------------------------------------------------------------

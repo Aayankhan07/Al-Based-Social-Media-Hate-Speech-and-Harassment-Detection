@@ -17,12 +17,14 @@ Copy `.env.example` to `.env.local` and adjust:
 
 | Variable | Meaning |
 |---|---|
-| `NEXT_PUBLIC_HHD_API_URL` | Base URL of the API, default `http://localhost:8000` |
-| `NEXT_PUBLIC_HHD_API_TOKEN` | Bearer token sent on every request; must equal the API's `HHD_API_TOKEN` |
+| `HHD_API_URL` | Base URL of the API, default `http://localhost:8000` (server-side only) |
+| `HHD_API_TOKEN` | Bearer token; must equal the API's `HHD_API_TOKEN` (server-side only) |
 
-Both values are embedded in the browser bundle (`NEXT_PUBLIC_`), so in deployment put the
-dashboard behind Caddy with session login and restrict the API's CORS to the dashboard origin
-(the dev API allows `localhost:3000`).
+The browser never talks to the API directly: it calls `/api/hhd/*` on the dashboard, and the
+route handler in `src/app/api/hhd/[...path]/route.ts` forwards the request with the token
+attached, so the token is not in the browser bundle. The dashboard has no login yet, so anyone
+who can open it can act as a moderator: keep it on localhost, or put it behind an
+authenticating reverse proxy (e.g. Caddy with session login) in deployment.
 
 ## Run
 

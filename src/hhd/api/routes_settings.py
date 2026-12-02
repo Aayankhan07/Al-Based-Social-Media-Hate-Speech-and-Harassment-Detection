@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from hhd.api.deps import RuntimeSettings, get_pipeline, get_runtime_settings
 from hhd.pipeline import HIGH_STRENGTH_THRESHOLDS
@@ -14,6 +14,8 @@ router = APIRouter(prefix="/settings", tags=["settings"])
 
 
 class StrengthBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     strength: Literal["low", "high"]
 
 
@@ -22,10 +24,20 @@ class StrengthResponse(StrengthBody):
 
 
 class AllowlistBody(BaseModel):
-    allowlist: list[str] = Field(default_factory=list)
+    # Unknown keys are rejected so a wrong field name (e.g. ``words``) can never
+    # silently save an empty allow-list.
+    model_config = ConfigDict(extra="forbid")
+
+    allowlist: list[str] = Field(default_factory=list, max_length=1000)
 
 
 def _thresholds(pipeline: Any) -> dict[str, float]:
+    """The default row the router is actually using (thresholds.yaml + strength)."""
+    effective = getattr(pipeline, "effective_thresholds", None)
+    if callable(effective):
+        row = effective("default")
+        if {"low", "high"} <= row.keys():
+            return {"low": row["low"], "high": row["high"], "strict": row.get("strict", pipeline.threshold_strict)}
     if pipeline.strength == "high":
         return {**HIGH_STRENGTH_THRESHOLDS, "strict": pipeline.threshold_strict}
     s = pipeline.settings

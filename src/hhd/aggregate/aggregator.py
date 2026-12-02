@@ -37,6 +37,7 @@ class HarassmentAggregator:
         self.settings = settings
         self._events: dict[str, FlaggedEvent] = {}  # keyed by post_id (idempotent)
         self._by_target: dict[str, list[FlaggedEvent]] = defaultdict(list)
+        self._adds_since_prune = 0
 
     @property
     def events(self) -> list[FlaggedEvent]:
@@ -65,14 +66,36 @@ class HarassmentAggregator:
     def prune(self, before: datetime) -> int:
         cutoff = _as_utc(before)
         stale = [pid for pid, ev in self._events.items() if ev.ts < cutoff]
+        if not stale:
+            return 0
+        stale_ids = set(stale)
+        touched: set[str] = set()
         for pid in stale:
-            ev = self._events.pop(pid)
-            self._by_target[ev.target_id] = [e for e in self._by_target[ev.target_id] if e.post_id != pid]
+            touched.add(self._events.pop(pid).target_id)
+        for target in touched:
+            kept = [e for e in self._by_target[target] if e.post_id not in stale_ids]
+            if kept:
+                self._by_target[target] = kept
+            else:
+                del self._by_target[target]
         return len(stale)
+
+    PRUNE_EVERY = 1000
 
     def add_flagged(self, post: PostRecord, target_id: str, ts: datetime) -> list[AggregatorSignal]:
         self.add_event(post.author_id, target_id, post.post_id, ts)
+        self._adds_since_prune += 1
+        if self._adds_since_prune >= self.PRUNE_EVERY:
+            # Bound memory: drop events older than the longest window any signal looks at.
+            self.prune(_as_utc(ts) - self._max_window())
+            self._adds_since_prune = 0
         return self.evaluate(target_id, ts)
+
+    def _max_window(self) -> timedelta:
+        return max(
+            timedelta(hours=self.settings.pile_on_window_hours),
+            timedelta(days=self.settings.repeat_window_days),
+        )
 
     def evaluate(self, target_id: str, now: datetime) -> list[AggregatorSignal]:
         now = _as_utc(now)

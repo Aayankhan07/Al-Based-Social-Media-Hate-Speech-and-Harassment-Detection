@@ -11,10 +11,21 @@ from collections.abc import Sequence
 
 from hhd.config import get_settings
 
+INSECURE_TOKENS = frozenset({"", "dev-token", "changeme"})
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
 
 def _cmd_api(args: argparse.Namespace) -> int:
     import uvicorn
 
+    token = get_settings().api_token
+    if args.host not in LOOPBACK_HOSTS and token in INSECURE_TOKENS:
+        print(
+            f"refusing to bind {args.host} with the default API token; "
+            "set HHD_API_TOKEN to a long random value (e.g. python -c \"import secrets; print(secrets.token_urlsafe(32))\")",
+            file=sys.stderr,
+        )
+        return 2
     uvicorn.run("hhd.api.app:app", host=args.host, port=args.port, reload=args.reload)
     return 0
 

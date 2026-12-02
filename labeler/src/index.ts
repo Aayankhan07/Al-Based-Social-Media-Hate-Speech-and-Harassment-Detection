@@ -8,6 +8,7 @@
  * Only two label values exist: `warn` and `hide`. Nothing is ever deleted.
  */
 import "dotenv/config";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { LabelerServer } from "@skyware/labeler";
 
 const LABEL_VALUES = ["warn", "hide"] as const;
@@ -79,7 +80,11 @@ function validateBody(body: unknown): Validation {
 function isAuthorized(header: string | undefined): boolean {
   if (!header) return false;
   const [scheme, token] = header.split(" ", 2);
-  return scheme === "Bearer" && token === hhdToken;
+  if (scheme !== "Bearer" || !token) return false;
+  // Compare fixed-length digests so the check takes the same time for any token.
+  const given = createHash("sha256").update(token).digest();
+  const expected = createHash("sha256").update(hhdToken).digest();
+  return timingSafeEqual(given, expected);
 }
 
 // `LabelerServer.app` is the underlying Fastify instance; adding a route to it
